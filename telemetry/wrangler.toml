@@ -1,0 +1,13 @@
+name = "htb-telemetry"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[observability]
+enabled = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "htb-telemetry"
+database_id = "24f53c84-6b2e-4e1c-952d-20070edfbdd1"
+migrations_dir = "migrations"

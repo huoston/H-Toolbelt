@@ -30,6 +30,7 @@ yarn-error.log
 npm-debug.log*
 .cache/
 .vite/
+.wrangler/
 *.tsbuildinfo
 
 # OS files
