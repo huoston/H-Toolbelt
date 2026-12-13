@@ -2,12 +2,17 @@
 
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](./LICENSE)
 [![Platform: After Effects](https://img.shields.io/badge/host-After%20Effects-9999FF.svg)](https://www.adobe.com/products/aftereffects.html)
-[![Version: 0.1.0](https://img.shields.io/badge/version-0.1.0-brightgreen.svg)](https://github.com/huoston/H-Toolbelt/releases)
+[![Version: 0.2.0](https://img.shields.io/badge/version-0.2.0-brightgreen.svg)](https://github.com/huoston/H-Toolbelt/releases)
 
 A motion-design toolbelt for Adobe After Effects — a single CEP panel that bundles
 several everyday automation tools behind one dockable interface.
 
-<img src="docs/assets/screenshots/motion-tab.png" width="420" alt="The H-Toolbelt panel on its Motion tab, with the Easings curve editor and cards, then Dynamics, Layer Sequencer and Loops">
+The local workspace shows one tool at a time. Pick Motion or Transform,
+then use the side rail or the compact Tool list. Switching tools keeps
+your settings. Review the selected keys before **Apply easing**. Choose
+**Each segment** for independent pairs or **Pass through** for continuous
+rates across a run. See the [support limits](./docs/easings.md).
+These changes await native validation and are unreleased.
 
 ## What's inside
 
@@ -34,8 +39,6 @@ several everyday automation tools behind one dockable interface.
 Every section has an <img src="docs/assets/icons/info.svg" width="16" height="16" alt="Info icon">
 button that opens a card with what the tool does, how to use it step by step, and
 what is good to know.
-
-<img src="docs/assets/screenshots/help-card.png" width="420" alt="The help card open above the Easings controls, with How to use and Good to know lists">
 
 ## Install
 
@@ -87,15 +90,21 @@ yarn zxp           # build and package a signed .zxp into dist/zxp/
 yarn dev           # run the panel with hot-module reload for development
 ```
 
-`yarn build`, `yarn build:debug` and `yarn zxp` fail if `dist/` comes out incomplete.
+Builds clear `dist/` and manage the local CEP link. Close After Effects first.
+The distribution check verifies the panel, styles, host and manifest resources.
+The two CEP icons are checked in. To regenerate them from the Motion SVG on
+Windows, run `./scripts/render-icons.ps1` in PowerShell at the project root.
 
 Checks:
 
 ```bash
-yarn test          # unit tests for the pure shared modules
+yarn test          # shared modules and simulated host properties
 yarn typecheck     # type-check the ExtendScript host and the Svelte UI
 yarn smoke         # debug build + bundle symbol check + host ES3 check
 ```
+
+On Windows, Vitest uses threads to avoid temporary module writes by the fork
+transport on mounted drives. Test selection and isolation are unchanged.
 
 To load an unsigned development build, enable CEP `PlayerDebugMode` for your
 After Effects CSXS version, then open **Window → Extensions → H-Toolbelt**.

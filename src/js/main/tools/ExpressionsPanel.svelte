@@ -1,14 +1,5 @@
 <!--
-  H-Toolbelt — One-Click Expression Effects (the Dynamics section).
-
-  Each card writes a generated bounce or elastic expression onto the selected
-  properties as soon as it is clicked; Clear removes expressions again. The three
-  knobs are baked into each preset and into the generated text rather than exposed
-  as Expression Controls, so the layer stays clean.
-
-  The host refuses properties that already carry an expression, that have fewer
-  than two keyframes, or whose type the math does not cover; those refusals
-  surface verbatim in the feedback line.
+  H-Toolbelt — Expressions controls with explicit application.
 
   Author: Dr. Huoston Rodrigues
   Website: https://huoston.art/
@@ -20,10 +11,13 @@
   SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
+  let { active }: { active: boolean } = $props();
+  import ActionBar from "../ActionBar.svelte";
   import { evalTS } from "../../lib/utils/bolt";
+  import { toolResult } from "../toolResult";
   import { DYNAMICS_PRESETS } from "../../../shared/dynamics";
   import type { DynamicsPreset } from "../../../shared/dynamics";
-  import EasingCard from "./EasingCard.svelte";
+  import { oscillation } from "../../../shared/dynamics";
 
   let feedback: string = $state("");
   let isError: boolean = $state(false);
@@ -35,18 +29,15 @@
     isError = false;
     feedback = "Applying…";
     try {
-      const res = await evalTS(
-        "applyExpression",
-        p.kind,
-        p.amplitude,
-        p.frequency,
-        p.decay
+      const res = await toolResult(
+        evalTS("applyExpression", p.kind, p.amplitude, p.frequency, p.decay),
+        (message) => (feedback = message)
       );
       isError = res.applied === 0;
-      feedback = res.message;
-    } catch (e: any) {
+      feedback = isError ? "Not applied: " + res.message : res.message;
+    } catch (e) {
       isError = true;
-      feedback = `Error: ${e?.message ?? String(e)}`;
+      feedback = `Error: ${e instanceof Error ? e.message : String(e)}`;
     } finally {
       busy = false;
     }
@@ -58,89 +49,45 @@
     isError = false;
     feedback = "Clearing…";
     try {
-      const res = await evalTS("clearExpressions");
+      const res = await toolResult(evalTS("clearExpressions"), (message) => (feedback = message));
       isError = res.applied === 0;
-      feedback = res.message;
-    } catch (e: any) {
+      feedback = isError ? "Not cleared: " + res.message : res.message;
+    } catch (e) {
       isError = true;
-      feedback = `Error: ${e?.message ?? String(e)}`;
+      feedback = `Error: ${e instanceof Error ? e.message : String(e)}`;
     } finally {
       busy = false;
     }
   };
+
+  let effect = $state("bounce");
+  let strength = $state("Medium");
+  const preset = $derived(DYNAMICS_PRESETS.find(p => p.id === effect + "-" + strength.toLowerCase())!);
+  const path = $derived(Array.from({length: 151}, (_, i) =>
+    "L" + (86 + i * 1.4) + " " + (53 + (effect === "bounce" ? 1 : -1) * 340 * oscillation(preset, i / 120))
+  ).join(" "));
 </script>
 
-<div class="htb-expr">
-  <div class="htb-ease-grid">
-    {#each DYNAMICS_PRESETS as preset (preset.id)}
-      <EasingCard dynamics={preset} disabled={busy} onselect={apply} />
-    {/each}
+<div class="controls" aria-hidden={!active}>
+  <div class="visual">
+    {preset.label}
+    <svg viewBox="0 0 310 150" aria-label="Illustrative arrival" role="img">
+      <path d="M12 53H298" stroke="currentColor" opacity=".4" stroke-dasharray="3 4" />
+      <path d="M12 135L86 53 {path}" stroke="currentColor" stroke-width="2" fill="none"/>
+    </svg>
+    <small>Illustrative response · {preset.hint}</small>
   </div>
-
-  <div class="htb-expr-actions">
-    <button
-      class="htb-expr-clear"
-      disabled={busy}
-      title="Remove expressions from the selected properties"
-      onclick={clear}>Clear</button
-    >
+  <label>Effect
+    <select disabled={busy} bind:value={effect} onchange={() => feedback = ""}>
+      <option value="bounce">Bounce</option><option value="elastic">Elastic</option>
+    </select>
+  </label>
+  <div><small>Intensity</small>
+    <div class="segments" role="group" aria-label="Intensity">
+      {#each ["Soft", "Medium", "Hard"] as level}
+        <button disabled={busy} aria-pressed={strength === level} onclick={() => { strength = level; feedback = ""; }}>{level}</button>
+      {/each}
+    </div>
   </div>
-
-  <p class="htb-feedback" class:htb-error={isError} aria-live="polite">
-    {feedback}
-  </p>
 </div>
-
-<style lang="scss">
-  .htb-expr {
-    min-width: 0;
-  }
-
-  // Same grid as the Easings library. Svelte scopes styles per component, so the
-  // rule has to be repeated here for the class to apply.
-  .htb-ease-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
-    grid-gap: 5px;
-    gap: 5px;
-  }
-
-  .htb-expr-actions {
-    margin-top: 8px;
-  }
-
-  .htb-expr-clear {
-    appearance: none;
-    padding: 6px 16px;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--htb-text, #e0e0e0);
-    background-color: var(--htb-surface, #2a2a2a);
-    border: 1px solid var(--htb-border, #3a3a3a);
-    border-radius: 4px;
-    cursor: pointer;
-    user-select: none;
-  }
-
-  .htb-expr-clear:hover:not(:disabled) {
-    background-color: var(--htb-surface-hover, #333333);
-    border-color: var(--htb-accent, #2f6fb0);
-  }
-
-  .htb-expr-clear:disabled {
-    opacity: 0.55;
-    cursor: default;
-  }
-
-  .htb-feedback {
-    min-height: 1.2em;
-    margin: 6px 0 0;
-    font-size: 11px;
-    color: var(--htb-text-muted, #9a9a9a);
-  }
-
-  .htb-feedback.htb-error {
-    // Fixed warm tone stays readable on both light and dark AE themes.
-    color: #e0654f;
-  }
-</style>
+<ActionBar label="Apply dynamics" apply={() => apply(preset)} {clear} {busy} {feedback} {isError} />

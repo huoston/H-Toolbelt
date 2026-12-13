@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Added selection inspection, independent consecutive runs, Pass through and
+  a normalized sequence plan for scalar and linear 2D Position keys.
+- Added a typed workspace registry and a guide for extending the panel.
+
+### Changed
+
+- Show one mounted workspace at a time with a rail or compact selector.
+- Group the 23 curves by family. Confirm Dynamics, Anchor Point and Align
+  explicitly. Omit the keyframe argument for Continue.
+- Refuse unsupported easing cases, recheck the target before writing and
+  attempt recovery across all affected properties if a write fails.
+
+### Fixed
+
+- Isolated About keyboard focus and restored it on close. Added arrow-key
+  curve editing, a return to the editor, clearer feedback and theme contrast.
+- Clarified the scope of Clear and reported prolonged waits for host edits.
+- Protected unreadable expressions, checked immediate assignment and added
+  recovery for failed expression and anchor writes.
+- Included both CEP icon variants and checked manifest resources during builds.
+- Used the Vitest thread pool on Windows to avoid temporary transport errors.
+
 ## [0.2.0] - 2026-11-05
 
 ### Added

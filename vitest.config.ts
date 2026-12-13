@@ -20,6 +20,9 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["src/**/*.{test,spec}.ts"],
+    // Vitest 2 forks write transformed modules to TEMP. On Windows Drive
+    // mounts that transport can fail with EINVAL. Threads use message passing.
+    pool: process.platform === "win32" ? "threads" : "forks",
     environment: "node",
   },
 });
