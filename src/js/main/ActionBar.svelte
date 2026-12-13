@@ -28,6 +28,6 @@
     {#if clear}
       <button class="clear" disabled={busy} onclick={clear} aria-describedby={warning}>Clear expressions</button>
     {/if}
-    <button class="primary" disabled={busy || disabled} onclick={apply}>{label} <span aria-hidden="true">↗</span></button>
+    <button class="primary" disabled={busy || disabled} onclick={apply}>{label}</button>
   </div>
 </footer>

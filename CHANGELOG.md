@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Check layer Position independently of spatial enum and component count.
+  Preserve constant depth and refuse unsupported paths. Show local selection
+  details and disabled-action reasons. Remove external-link arrows from actions.
+
 - Isolated About keyboard focus and restored it on close. Added arrow-key
   curve editing, a return to the editor, clearer feedback and theme contrast.
 - Clarified the scope of Clear and reported prolonged waits for host edits.

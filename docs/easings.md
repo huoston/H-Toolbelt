@@ -50,6 +50,28 @@ The panel opens on Easy Ease. Selecting a curve only changes the editor.
 
 ## Support and refusals
 
+### Identifying Position
+
+Select **Transform → Position** on a 2D layer, including a shape layer.
+Position inside a shape group uses a different coordinate system and is
+unsupported. Combined layer Position must be spatial with dimensions joined.
+Separated numeric axes use the scalar path.
+
+The panel checks the [layer's 3D switch](https://ae-scripting.docsforadobe.dev/layer/avlayer/#avlayerthreedlayer),
+the [Transform hierarchy](https://ae-scripting.docsforadobe.dev/matchnames/layer/avlayer/#transform)
+and the [property type](https://ae-scripting.docsforadobe.dev/property/property/#propertypropertyvaluetype)
+independently. The previous filter accepted only TwoD_SPATIAL and two values.
+Both spatial enums now qualify on a verified 2D layer. The snapshot retains
+all two or three numeric components. A third component must stay constant
+across a run. Any nonzero targeted tangent, including depth, excludes the run.
+
+For two adjacent supported keys, **Each segment** enables **Apply easing**.
+Pass through needs three. If disabled, read the reason by the button.
+Choose **Refresh** and expand **Selection diagnostics** for the local layer,
+group path, host type, separation, values, interpolation, tangents and roving.
+This view performs no edits or network requests. Review names and values
+before sharing any diagnostic text.
+
 Use numeric scalar keys or 2D Position with zero spatial handles on the
 targeted segments. Nonzero handles may describe a curve and are refused.
 HOLD or an unsupported tangent excludes the run. Linked temporal handles,

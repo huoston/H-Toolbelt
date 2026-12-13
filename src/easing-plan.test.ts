@@ -81,16 +81,24 @@ it("keeps nonzero speed on straight paths and stops at corners and reversals", (
 class Ease {
   constructor(public speed: number, public influence: number) {}
 }
-function property(spatial = false) {
-  const values = spatial ? [[0,0],[2,0],[7,0],[7,5]] : [0,2,7,5];
+function property(spatial = false, depth?: number) {
+  const values = spatial ? [[0,0],[2,0],[7,0],[7,5]].map(xy =>
+    depth === undefined ? xy : [...xy, depth]) : [0,2,7,5];
+  const tangent = () => depth === undefined ? [0,0] : [0,0,0];
+  const groups = [{ name: "Transform", matchName: "ADBE Transform Group" }];
   const states = values.map(() => ({ incoming: 1, outgoing: 1, left: new Ease(7,20), right: new Ease(6,40) }));
   return {
-    name: "Track", propertyType: 1, propertyValueType: spatial ? 2 : 1,
-    matchName: "ADBE Position", canVaryOverTime: true, expression: "", numKeys: 4,
+    name: spatial ? "Position" : "Opacity", propertyType: 1,
+    propertyValueType: spatial ? (depth === undefined ? 6415 : 6413) : 6417,
+    matchName: spatial ? "ADBE Position" : "ADBE Opacity",
+    groups, get propertyDepth() { return groups.length + 1; },
+    propertyGroup: (up: number) => groups[up-1],
+    isSpatial: spatial, isSeparationLeader: spatial, isSeparationFollower: false, dimensionsSeparated: false,
+    canVaryOverTime: true, expression: "", numKeys: 4,
     selectedKeys: [1,2,3], states, values, isInterpolationTypeValid: () => true,
     keyTemporalAutoBezier: () => false, keyTemporalContinuous: () => false,
-    keyRoving: () => false, keyInSpatialTangent: () => [0,0], keyOutSpatialTangent: () => [0,0],
-    keyValue: (i: number) => values[i-1], keyTime: (i: number) => i*i,
+    keyRoving: () => false, keyInSpatialTangent: tangent, keyOutSpatialTangent: tangent,
+    keyValue(i: number) { return this.values[i-1]; }, keyTime: (i: number) => i*i,
     keyInInterpolationType: (i: number) => states[i-1].incoming,
     keyOutInterpolationType: (i: number) => states[i-1].outgoing,
     keyInTemporalEase: (i: number) => [states[i-1].left],
@@ -105,18 +113,87 @@ function property(spatial = false) {
 }
 function fixture(...props: ReturnType<typeof property>[]) {
   class Comp {
-    selectedLayers = props.map(p => ({ name: "A", locked: false, selectedProperties: [p] }));
+    selectedLayers = props.map(p => ({ name: "Shape Layer 1", matchName: "ADBE Vector Layer",
+      threeDLayer: false, locked: false, selectedProperties: [p] }));
   }
   const host = { project: { activeItem: new Comp() }, beginUndoGroup: vi.fn(), endUndoGroup: vi.fn() };
   vi.stubGlobal("app", host);
   vi.stubGlobal("CompItem", Comp);
   vi.stubGlobal("PropertyType", { PROPERTY: 1 });
-  vi.stubGlobal("PropertyValueType", { OneD: 1, TwoD_SPATIAL: 2 });
+  vi.stubGlobal("PropertyValueType", { OneD: 6417, TwoD: 6416, ThreeD: 6414, TwoD_SPATIAL: 6415, ThreeD_SPATIAL: 6413 });
   vi.stubGlobal("KeyframeInterpolationType", { LINEAR: 1, BEZIER: 2, HOLD: 3 });
   vi.stubGlobal("KeyframeEase", Ease);
   return host;
 }
 afterEach(() => { vi.unstubAllGlobals(); });
+
+it.each([undefined, 0, 19])("enables a 2D layer pair and preserves all Position components (Z = %s)", z => {
+  const p = property(true, z);
+  p.selectedKeys = [1,2];
+  const host = fixture(p);
+  const before = JSON.stringify(p.values);
+  const read = inspectEasing();
+  expect(read.targets[0].keys[1].value).toEqual(p.values[1]);
+  expect(read.diagnostics[0]).toContain(z === undefined ? "TwoD_SPATIAL" : "ThreeD_SPATIAL");
+  expect(read.diagnostics[0]).toContain("threeDLayer = false");
+  expect(read.diagnostics[0]).toContain("ADBE Transform Group");
+  expect(read.diagnostics[0]).toContain(z === undefined ? "2 components" : "3 components");
+  expect(read.diagnostics[0]).toContain("LINEAR/LINEAR");
+  expect(read.diagnostics[0]).toContain("roving = false");
+  expect(p.setTemporalEaseAtKey).not.toHaveBeenCalled();
+  expect(planEasing(read.targets, curve, "each").segments).toBe(1);
+  expect(planEasing(read.targets, curve, "pass").segments).toBe(0);
+  expect(applyEasing(curve, "each", read.ticket).applied).toBe(2);
+  expect(JSON.stringify(p.values)).toBe(before);
+  expect(host.endUndoGroup).toHaveBeenCalledTimes(1);
+});
+
+it("uses the actual numeric component count independently of the spatial enum", () => {
+  const p = property(true, 4);
+  p.propertyValueType = 6415;
+  p.keyInSpatialTangent = p.keyOutSpatialTangent = () => [0,0];
+  fixture(p);
+  expect(applyEasing(curve, "pass", inspectEasing().ticket).applied).toBe(3);
+  expect(p.values[1]).toEqual([2,0,4]);
+});
+
+it.each(["3D layer", "Shape group", "changes in Z", "linear spatial tangents", "Combined Position",
+  "own Transform group", "spatial value type"])("refuses %s without an undo group", reason => {
+  const p = property(true, 6);
+  const host = fixture(p);
+  if (reason === "3D layer") host.project.activeItem.selectedLayers[0].threeDLayer = true;
+  if (reason === "Shape group") {
+    p.matchName = "ADBE Vector Position";
+    p.isSpatial = p.isSeparationLeader = false;
+    p.propertyValueType = 6416;
+    p.values = [[0,0],[1,2],[2,3],[4,5]];
+    p.groups.splice(0,1,{ name: "Transform", matchName: "ADBE Vector Transform Group" },
+      { name: "Rectangle 1", matchName: "ADBE Vector Group" },
+      { name: "Contents", matchName: "ADBE Root Vectors Group" });
+  }
+  if (reason === "changes in Z") p.values[1] = [2,0,8];
+  if (reason === "linear spatial tangents") p.keyOutSpatialTangent = () => [0,0,1];
+  if (reason === "Combined Position") p.dimensionsSeparated = true;
+  if (reason === "own Transform group") p.groups[0].matchName = "ADBE Effect Parade";
+  if (reason === "spatial value type") p.isSpatial = false;
+  const read = inspectEasing();
+  if (reason === "Shape group") expect(read.diagnostics[0]).toContain("ADBE Vector Group");
+  const result = applyEasing(curve, "each", read.ticket);
+  expect(result.message).toContain(reason);
+  expect(result.message).not.toContain("Error:");
+  expect(result.applied).toBe(0);
+  expect(host.beginUndoGroup).not.toHaveBeenCalled();
+  expect(p.setInterpolationTypeAtKey).not.toHaveBeenCalled();
+});
+
+it("detects a changed constant Z even though XY and indices still match", () => {
+  const p = property(true, 7);
+  const host = fixture(p);
+  const read = inspectEasing();
+  for (const value of p.values) if (typeof value !== "number") value[2]++;
+  expect(applyEasing(curve, "pass", read.ticket).message).toContain("Selection changed");
+  expect(host.beginUndoGroup).not.toHaveBeenCalled();
+});
 
 it("leaves the opposite HOLD side intact and consumes the ticket", () => {
   const p = property();

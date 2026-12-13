@@ -11,7 +11,7 @@ export type Mode = "each" | "pass";
 export interface Sample {
   index: number;
   time: number;
-  value: number | [number, number];
+  value: number | [number, number] | [number, number, number];
   holdIn: boolean;
   holdOut: boolean;
   curvedIn: boolean;
@@ -26,6 +26,7 @@ export interface Target {
 export interface Inspection {
   ticket: number;
   targets: Target[];
+  diagnostics: string[];
 }
 interface Segment {
   start: Sample;
@@ -60,6 +61,10 @@ function segment(a: Sample, b: Sample, curve: Bezier): Segment {
   if (typeof a.value === "number" && typeof b.value === "number") {
     dx = delta = b.value - a.value;
   } else if (a.value instanceof Array && b.value instanceof Array) {
+    if (a.value.length !== b.value.length) throw new Error("Position component count changed");
+    if (a.value.length === 3 && (!finite(a.value[2]) || a.value[2] !== b.value[2])) {
+      throw new Error("Position changes in Z. Only constant depth is supported");
+    }
     dx = b.value[0] - a.value[0];
     dy = b.value[1] - a.value[1];
     delta = Math.sqrt(dx * dx + dy * dy);
@@ -135,7 +140,7 @@ export function planEasing(targets: Target[], curve: Bezier, mode: Mode): Plan {
         plan.segments += segments.length;
         plan.runs.push({ target: t, segments });
       } catch (error) {
-        plan.skipped.push(target.label + " K" + keys[first].index + " · " + String(error));
+        plan.skipped.push(target.label + " K" + keys[first].index + " · " + String(error).replace(/^Error:\s*/, ""));
       }
     }
   }

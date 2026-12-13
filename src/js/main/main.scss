@@ -61,7 +61,7 @@
   .htb-feedback { flex: 1; max-height: 16vh; overflow: auto; }
   .htb-error { color: var(--htb-error); }
   .primary, .primary:hover:not(:disabled) { background: var(--htb-text); color: var(--htb-bg); font-weight: 600; padding: 9px 13px; }
-  .primary span { margin-left: 10px; }
+  .selection-details { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font-size: 11px; }
   .clear, .primary:hover { text-decoration: underline; }
   .clear { font-size: 11px; padding: 5px 0; }
   @media (max-width: 559px) {

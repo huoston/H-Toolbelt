@@ -38,6 +38,7 @@ interface RecordSet {
   indices: number[];
   total: number;
   states: State[];
+  geometry: string[];
 }
 interface Snapshot {
   comp: CompItem;
@@ -67,16 +68,45 @@ function state(p: Property, index: number): State {
     right: side(p.keyOutTemporalEase(index)[0]) };
 }
 function nonzero(v: number[]) {
-  check(v.length >= 2 && valid(v[0]) && valid(v[1]), "Unreadable tangent");
-  return v[0] !== 0 || v[1] !== 0;
+  check((v.length === 2 || v.length === 3) && valid(v[0]) && valid(v[1]) &&
+    (v.length === 2 || valid(v[2])), "Unreadable spatial tangent");
+  return v[0] !== 0 || v[1] !== 0 || (v.length === 3 && v[2] !== 0);
+}
+
+function layerPosition(layer: Layer, p: Property): boolean {
+  check(p.matchName !== "ADBE Vector Position",
+    "Shape group Position uses group coordinates. Select the layer's Transform > Position");
+  if (p.matchName !== "ADBE Position") {
+    check(p.propertyValueType === PropertyValueType.OneD, "Select a scalar or the layer's Transform > Position");
+    return false;
+  }
+  check(p.propertyDepth === 2 && p.propertyGroup(1).matchName === "ADBE Transform Group",
+    "Position must belong to the layer's own Transform group");
+  const threeD = (layer as AVLayer).threeDLayer;
+  check(threeD !== true, "3D layer Position is unsupported. Select a 2D layer");
+  check(threeD === false, "Cannot verify that the Position layer is 2D");
+  check(p.isSeparationLeader === true && p.dimensionsSeparated === false,
+    "Combined Position required. Select a separate scalar axis or rejoin dimensions");
+  check(p.isSpatial === true && (p.propertyValueType === PropertyValueType.TwoD_SPATIAL ||
+    p.propertyValueType === PropertyValueType.ThreeD_SPATIAL), "Layer Position must have a spatial value type");
+  return true;
+}
+
+function copyValue(p: Property, i: number, spatial: boolean): Sample["value"] {
+  const value = p.keyValue(i) as unknown as number | number[];
+  if (typeof value === "number" && !spatial && valid(value)) return value;
+  if (spatial && value instanceof Array && valid(value[0]) && valid(value[1])) {
+    if (value.length === 2) return [value[0], value[1]];
+    if (value.length === 3 && valid(value[2])) return [value[0], value[1], value[2]];
+  }
+  throw new Error(spatial ? "Position needs two or three finite components" : "Invalid scalar value");
 }
 function readKeys(record: RecordSet): Sample[] {
   const p = record.property;
   const keys: Sample[] = [];
   check(!record.layer.locked && p.canVaryOverTime, "Locked or unkeyable");
   check(readExpression(p) === "", "Existing or unreadable expression");
-  const spatial = p.propertyValueType === PropertyValueType.TwoD_SPATIAL && p.matchName === "ADBE Position";
-  check(spatial || p.propertyValueType === PropertyValueType.OneD, "Requires a scalar or 2D Position");
+  const spatial = layerPosition(record.layer, p);
   check(p.isInterpolationTypeValid(KeyframeInterpolationType.BEZIER), "Bezier unavailable");
   if (spatial) {
     for (let j = 1; j <= record.total; j++) check(p.keyRoving(j) === false, "Roving keys");
@@ -86,16 +116,17 @@ function readKeys(record: RecordSet): Sample[] {
     const time = p.keyTime(i);
     check(valid(i) && i >= 1 && i <= record.total && Math.floor(i) === i &&
       valid(time) && (!k || (i > keys[k - 1].index && time > keys[k - 1].time)), "Invalid key order");
-    const value = p.keyValue(i) as unknown as Sample["value"];
-    check(spatial ? value instanceof Array && value.length === 2 && valid(value[0]) && valid(value[1])
-      : typeof value === "number" && valid(value), "Invalid value");
+    const value = copyValue(p, i, spatial);
+    const left = spatial ? p.keyInSpatialTangent(i) : [];
+    const right = spatial ? p.keyOutSpatialTangent(i) : [];
+    if (spatial) record.geometry.push(left.join(",") + "/" + right.join(","));
     const s = state(p, i);
     record.states.push(s);
-    keys.push({ index: i, time, value: typeof value === "number" ? value : [value[0], value[1]],
+    keys.push({ index: i, time, value,
       holdIn: s.incoming === KeyframeInterpolationType.HOLD,
       holdOut: s.outgoing === KeyframeInterpolationType.HOLD,
-      curvedIn: spatial && nonzero(p.keyInSpatialTangent(i)),
-      curvedOut: spatial && nonzero(p.keyOutSpatialTangent(i)) });
+      curvedIn: spatial && nonzero(left),
+      curvedOut: spatial && nonzero(right) });
   }
   return keys;
 }
@@ -113,11 +144,11 @@ function capture(): Snapshot {
       if (props[j].propertyType !== PropertyType.PROPERTY) continue;
       const p = props[j] as Property;
       const indices = p.selectedKeys.slice(0).sort((a, b) => a - b);
-      const record = { layer, property: p, indices, total: p.numKeys, states: [] };
+      const record: RecordSet = { layer, property: p, indices, total: p.numKeys, states: [], geometry: [] };
       const target: Target = { label: layer.name + " / " + p.name, keys: [], count: indices.length, refusal: "" };
       if (indices.length) {
         try { target.keys = readKeys(record); }
-        catch (e) { target.refusal = String(e); }
+        catch (e) { target.refusal = String(e).replace(/^Error:\s*/, ""); }
       }
       records.push(record);
       targets.push(target);
@@ -126,13 +157,83 @@ function capture(): Snapshot {
   return { comp, records, targets };
 }
 
+// Diagnostic failures must never authorize or prevent a write. Only numeric
+// components leave the host, never expression text or document contents.
+function field(read: () => string | number | boolean): string {
+  try {
+    const result = read();
+    return result === undefined ? "n/a" : String(result);
+  } catch (e) { return "unavailable"; }
+}
+
+function typeName(type: PropertyValueType): string {
+  if (type === PropertyValueType.OneD) return "OneD";
+  if (type === PropertyValueType.TwoD) return "TwoD";
+  if (type === PropertyValueType.ThreeD) return "ThreeD";
+  if (type === PropertyValueType.TwoD_SPATIAL) return "TwoD_SPATIAL";
+  if (type === PropertyValueType.ThreeD_SPATIAL) return "ThreeD_SPATIAL";
+  return String(type);
+}
+
+function interpolation(type: KeyframeInterpolationType): string {
+  if (type === KeyframeInterpolationType.BEZIER) return "BEZIER";
+  if (type === KeyframeInterpolationType.LINEAR) return "LINEAR";
+  if (type === KeyframeInterpolationType.HOLD) return "HOLD";
+  return "unknown";
+}
+
+function describe(record: RecordSet): string {
+  const p = record.property, layer = record.layer;
+  const lines = [
+    field(() => layer.name) + " [" + field(() => layer.matchName) + "]",
+    "threeDLayer = " + field(() => (layer as AVLayer).threeDLayer),
+    "Groups = " + field(() => {
+      const groups: string[] = [];
+      for (let d = p.propertyDepth - 1; d > 0; d--) {
+        const group = p.propertyGroup(d);
+        groups.push(group.name + " [" + group.matchName + "]");
+      }
+      return groups.join(" > ");
+    }),
+    field(() => p.name) + " [" + field(() => p.matchName) + "]",
+    "propertyValueType = " + field(() => typeName(p.propertyValueType)),
+    "isSpatial = " + field(() => p.isSpatial),
+    "isSeparationLeader = " + field(() => p.isSeparationLeader) +
+      ", follower = " + field(() => p.isSeparationFollower) +
+      ", dimensionsSeparated = " + field(() => p.isSeparationLeader ? p.dimensionsSeparated : "n/a"),
+    "Selected keys = " + record.indices.length,
+  ];
+  for (let k = 0; k < record.indices.length; k++) {
+    const i = record.indices[k];
+    lines.push("K" + i + " at " + field(() => p.keyTime(i)) + " s · " + field(() => {
+      const v = p.keyValue(i) as unknown;
+      if (typeof v === "number") return "1 component [" + v + "]";
+      if (!(v instanceof Array)) return "non-numeric";
+      for (let j = 0; j < v.length; j++) if (typeof v[j] !== "number") return "non-numeric";
+      return v.length + " components [" + v.join(", ") + "]";
+    }));
+    lines.push("Temporal in/out = " + field(() => interpolation(p.keyInInterpolationType(i))) +
+      "/" + field(() => interpolation(p.keyOutInterpolationType(i))) +
+      ", auto = " + field(() => p.keyTemporalAutoBezier(i)) +
+      ", continuous = " + field(() => p.keyTemporalContinuous(i)));
+    if (field(() => p.isSpatial) === "true") {
+      lines.push("Tangents in/out = [" + field(() => p.keyInSpatialTangent(i).join(", ")) +
+        "] / [" + field(() => p.keyOutSpatialTangent(i).join(", ")) +
+        "], roving = " + field(() => p.keyRoving(i)));
+    }
+  }
+  return lines.join("\n");
+}
+
 // Keep host objects on the host. A ticket authorizes only this exact read.
 let serial = 0;
 let inspected: Snapshot | null = null;
 export function inspectEasing(): Inspection {
   inspected = null;
   inspected = capture();
-  return { ticket: ++serial, targets: inspected.targets };
+  const diagnostics: string[] = [];
+  for (let i = 0; i < inspected.records.length; i++) diagnostics.push(describe(inspected.records[i]));
+  return { ticket: ++serial, targets: inspected.targets, diagnostics };
 }
 
 function sameScope(a: Snapshot, b: Snapshot): boolean {
@@ -140,7 +241,7 @@ function sameScope(a: Snapshot, b: Snapshot): boolean {
   for (let i = 0; i < a.records.length; i++) {
     const x = a.records[i], y = b.records[i];
     if (x.layer !== y.layer || x.property !== y.property || x.total !== y.total ||
-        x.indices.join(",") !== y.indices.join(",")) return false;
+        x.indices.join(",") !== y.indices.join(",") || x.geometry.join("|") !== y.geometry.join("|")) return false;
   }
   return true;
 }

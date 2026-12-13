@@ -55,6 +55,16 @@
   const targets = $derived(scope?.targets ?? []);
   const plan = $derived(planEasing(targets, bezier, mode));
   const pass = $derived(planEasing(targets, bezier, "pass"));
+  const disabledReason = $derived.by(() => {
+    if (reading) return "Checking the current selection…";
+    if (plan.segments) return "";
+    if (notice) return notice;
+    const refusal = targets.find(t => t.refusal);
+    if (refusal) return refusal.refusal;
+    if (plan.keys < 2) return "Select at least two consecutive keyframes.";
+    if (mode === "pass" && plan.keys < 3) return "Pass through needs three consecutive keys. Choose Each segment for two.";
+    return plan.skipped.join(" / ") || "Select consecutive keyframes on one property.";
+  });
   const title = $derived(EASING_PRESETS.find(p => p.bezier.every((n,i) => n === bezier[i]))?.label ?? "Custom curve");
 
   // Draw cumulative absolute change with the exact planned time handles.
@@ -154,7 +164,8 @@
     <button disabled={busy || reading} onclick={() => refresh()}>Refresh</button>
   </div>
   <div aria-live="polite">
-    {notice || plan.keys + " keyframes · " + plan.segments + " eligible segments · " + plan.groups + (plan.groups === 1 ? " group" : " groups")}
+    {notice || plan.keys + (plan.keys === 1 ? " keyframe" : " keyframes") + " · " + plan.segments +
+      (plan.segments === 1 ? " eligible segment" : " eligible segments") + " · " + plan.groups + (plan.groups === 1 ? " group" : " groups")}
     {#if plan.skipped.length === 1}
       <p>Skipped · {plan.skipped[0]}</p>
     {:else if plan.skipped.length}
@@ -162,11 +173,17 @@
         {#each plan.skipped as reason}<p>{reason}</p>{/each}
       </details>
     {/if}
-    {#if targets.length > 1 || plan.groups > 1}
+    {#if plan.runs.length && (targets.length > 1 || plan.groups > 1)}
       <details><summary>Review targets</summary>
         {#each plan.runs as run}
           <p>{targets[run.target].label} · K{run.segments[0].start.index}–K{run.segments[run.segments.length - 1].end.index}</p>
         {/each}
+      </details>
+    {/if}
+    {#if scope?.diagnostics?.length}
+      <details>
+        <summary>Selection diagnostics</summary>
+        <pre class="selection-details">{scope.diagnostics.join("\n\n")}</pre>
       </details>
     {/if}
   </div>
@@ -219,4 +236,6 @@
   }}>↑ Back to editor</button>
 </div>
 <ActionBar label="Apply easing" {apply} {busy} {isError} disabled={reading || !plan.segments}
-  feedback={(busy || isError) && feedback && submitted !== bezier ? "Previous curve: " + feedback : submitted === bezier ? feedback : ""} />
+  feedback={isError && feedback ? (submitted !== bezier ? "Previous curve: " : "") + feedback :
+    busy && submitted !== bezier ? "Previous curve: " + feedback :
+    disabledReason || (submitted === bezier ? feedback : "")} />
