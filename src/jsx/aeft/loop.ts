@@ -18,11 +18,8 @@
  * applies and nothing moves. That keyframe is measured first, with the sampling
  * and the threshold the Dynamics tool uses, from `shared/arrival`.
  *
- * WHY THIS FILE DOES NOT IMPORT FROM `expressions.ts`: the two tools share the
- * shape of their guards but not their meaning, and the small readers below
- * (`readExpression`, `keyCount`, ...) are private to that module. Duplicating a
- * dozen lines keeps Expression Effects untouched — the alternative was widening
- * its public surface for a second caller, which is a change to a shipped tool.
+ * The tools share checked expression reads and writes. Loop eligibility
+ * and endpoint guards stay here.
  *
  * Clear is deliberately absent: the panel's Clear button calls the existing
  * `clearExpressions` from `expressions.ts`. Removing an expression does not
@@ -47,6 +44,7 @@ import {
   loopTypeLabel,
 } from "../../shared/loop";
 import type { LoopDir } from "../../shared/loop";
+import { readExpression, writeExpression } from "./expression-write";
 
 export interface LoopResult {
   applied: number;
@@ -86,9 +84,6 @@ interface SkipLog {
   total: number;
 }
 
-/** How many names to list per reason before summarizing the rest. */
-const MAX_NAMES = 3;
-
 const newSkipLog = (): SkipLog => {
   return { reasons: [], names: [], total: 0 };
 };
@@ -109,15 +104,7 @@ const addSkip = (log: SkipLog, reason: string, name: string): void => {
 const describeSkips = (log: SkipLog): string => {
   const parts: string[] = [];
   for (let i = 0; i < log.reasons.length; i++) {
-    const names = log.names[i];
-    let shown = "";
-    for (let j = 0; j < names.length && j < MAX_NAMES; j++) {
-      shown += (j > 0 ? ", " : "") + names[j];
-    }
-    if (names.length > MAX_NAMES) {
-      shown += ", +" + (names.length - MAX_NAMES) + " more";
-    }
-    parts.push(log.reasons[i] + " (" + shown + ")");
+    parts.push(log.reasons[i] + " (" + log.names[i].join(", ") + ")");
   }
   return parts.join("; ");
 };
@@ -125,18 +112,6 @@ const describeSkips = (log: SkipLog): string => {
 /* -------------------------------------------------------------------------- */
 /* Property inspection                                                         */
 /* -------------------------------------------------------------------------- */
-
-/**
- * Read a property's expression without assuming it has one. Properties that do
- * not support expressions may not expose the field at all.
- */
-const readExpression = (p: Property): string => {
-  try {
-    return p.expression ? p.expression : "";
-  } catch (e) {
-    return "";
-  }
-};
 
 /** Whether the property accepts an expression at all. */
 const acceptsExpression = (p: Property): boolean => {
@@ -272,7 +247,7 @@ const isContinueKeyEased = (
 export const applyLoop = (
   type: string,
   dir: string,
-  numKeyframes: number
+  numKeyframes: number = 0
 ): LoopResult => {
   const resolvedType = findLoopType(type);
   if (!resolvedType) {
@@ -310,7 +285,12 @@ export const applyLoop = (
         addSkip(skips, "Property does not accept expressions", name);
         continue;
       }
-      if (readExpression(p) !== "") {
+      const before = readExpression(p);
+      if (before === null) {
+        addSkip(skips, "Could not read expression", name);
+        continue;
+      }
+      if (before !== "") {
         addSkip(skips, "Already has an expression (not overwritten)", name);
         continue;
       }
@@ -338,7 +318,11 @@ export const applyLoop = (
         }
       }
 
-      p.expression = text;
+      const failure = writeExpression(p, before, text);
+      if (failure) {
+        addSkip(skips, failure, name);
+        continue;
+      }
       applied++;
     }
   } finally {

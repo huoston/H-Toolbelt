@@ -65,9 +65,18 @@ const shade = (c: Rgb, amount: number): Rgb => {
   };
 };
 
-/** Perceived luminance (0..1) using the Rec. 601 weights. */
-const luminance = (c: Rgb): number =>
-  (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255;
+// Relative luminance for sRGB colors reported by the host.
+const channel = (n: number) => {
+  const v = n / 255;
+  return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+};
+const luminance = (c: Rgb) =>
+  0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+const contrast = (a: Rgb, b: Rgb) => {
+  const x = luminance(a) + 0.05;
+  const y = luminance(b) + 0.05;
+  return Math.max(x, y) / Math.min(x, y);
+};
 
 /**
  * Read the AE panel background and system highlight, validating every level of
@@ -119,15 +128,24 @@ const paint = (): boolean => {
   const colors = readAeColors();
   if (!colors) return false;
   const { bg, accent } = colors;
-  const isDark = luminance(bg) < 0.5;
-
-  // Derive surfaces/text from the background so nothing is hardcoded light.
-  const text = isDark ? shade(bg, 0.85) : shade(bg, -0.8);
-  const textMuted = isDark ? shade(bg, 0.45) : shade(bg, -0.45);
-  const surface = isDark ? shade(bg, 0.14) : shade(bg, -0.08);
-  const surfaceHover = isDark ? shade(bg, 0.26) : shade(bg, -0.16);
-  const border = isDark ? shade(bg, 0.22) : shade(bg, -0.18);
-
+  const direction = luminance(bg) < 0.179 ? 1 : -1;
+  const surfaceColor = (amount: number) => {
+    const candidate = shade(bg, direction * amount);
+    return contrast(candidate, shade(bg, direction)) >= 4.5 ? candidate : bg;
+  };
+  const surface = surfaceColor(direction > 0 ? 0.10 : 0.08);
+  const surfaceHover = surfaceColor(direction > 0 ? 0.18 : 0.16);
+  const readable = (base: Rgb, minimum: number) => {
+    for (let i = 0; i <= 100; i++) {
+      const color = shade(base, direction * i / 100);
+      if ([bg, surface, surfaceHover].every((c) => contrast(c, color) >= minimum)) return color;
+    }
+    return shade(bg, direction);
+  };
+  const text = readable(shade(bg, direction * 0.88), 4.5);
+  const textMuted = readable(bg, 4.6);
+  const border = readable(bg, 3.05);
+  const highlight = readable(accent, 3.1);
   const root = document.documentElement;
   const vars: Record<string, string> = {
     "--htb-bg": rgb(bg),
@@ -136,7 +154,10 @@ const paint = (): boolean => {
     "--htb-surface": rgb(surface),
     "--htb-surface-hover": rgb(surfaceHover),
     "--htb-border": rgb(border),
-    "--htb-accent": rgb(accent),
+    "--htb-accent": rgb(highlight),
+    "--htb-on-accent": contrast(highlight, { r: 0, g: 0, b: 0 }) >= 4.5 ? "#000" : "#fff",
+    "--htb-error": rgb(readable({ r: 224, g: 101, b: 79 }, 4.6)),
+    "--htb-dynamics": rgb(readable({ r: 229, g: 72, b: 110 }, 3.1)),
   };
   for (const key in vars) {
     root.style.setProperty(key, vars[key]);

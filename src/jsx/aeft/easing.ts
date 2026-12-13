@@ -15,169 +15,312 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { bezierToTemporalEase } from "../../shared/easing";
-import type { EaseSide, Bezier } from "../../shared/easing";
+import type { Bezier, EaseSide } from "../../shared/easing";
+import { planEasing } from "../../shared/easing-plan";
+import type { Mode, Target, Inspection, Sample } from "../../shared/easing-plan";
+import { readExpression } from "./expression-write";
 
 export interface ApplyEasingResult {
   applied: number;
   message: string;
 }
 
-/** The tuple shapes After Effects uses for a property's temporal ease. */
-type EaseTuple =
-  | [KeyframeEase]
-  | [KeyframeEase, KeyframeEase]
-  | [KeyframeEase, KeyframeEase, KeyframeEase];
+interface State {
+  index: number;
+  incoming: KeyframeInterpolationType;
+  outgoing: KeyframeInterpolationType;
+  left: EaseSide;
+  right: EaseSide;
+}
+interface RecordSet {
+  layer: Layer;
+  property: Property;
+  indices: number[];
+  total: number;
+  states: State[];
+  geometry: string[];
+}
+interface Snapshot {
+  comp: CompItem;
+  records: RecordSet[];
+  targets: Target[];
+}
 
-const NO_SELECTION_MESSAGE =
-  "Select 2+ keyframes on an animated property first.";
+function check(value: boolean, reason: string) {
+  if (!value) throw new Error(reason);
+}
+function valid(n: number) {
+  return typeof n === "number" && isFinite(n);
+}
+function side(e: KeyframeEase): EaseSide {
+  check(valid(e.speed) && valid(e.influence) && e.influence >= 0.1 && e.influence <= 100, "Invalid ease");
+  return { speed: e.speed, influence: e.influence };
+}
+function state(p: Property, index: number): State {
+  const incoming = p.keyInInterpolationType(index);
+  const outgoing = p.keyOutInterpolationType(index);
+  const known = (v: KeyframeInterpolationType) => v === KeyframeInterpolationType.BEZIER ||
+    v === KeyframeInterpolationType.LINEAR || v === KeyframeInterpolationType.HOLD;
+  check(known(incoming) && known(outgoing), "Invalid interpolation");
+  check(p.keyTemporalAutoBezier(index) === false && p.keyTemporalContinuous(index) === false,
+    "Separate linked or automatic temporal handles first");
+  return { index, incoming, outgoing, left: side(p.keyInTemporalEase(index)[0]),
+    right: side(p.keyOutTemporalEase(index)[0]) };
+}
+function nonzero(v: number[]) {
+  check((v.length === 2 || v.length === 3) && valid(v[0]) && valid(v[1]) &&
+    (v.length === 2 || valid(v[2])), "Unreadable spatial tangent");
+  return v[0] !== 0 || v[1] !== 0 || (v.length === 3 && v[2] !== 0);
+}
 
-/**
- * Apply the given bezier ease to every adjacent pair of selected keyframes on
- * every selected property of every selected layer in the active composition.
- */
-export const applyEasing = (b: Bezier): ApplyEasingResult => {
-  const comp = app.project.activeItem;
-  if (!(comp instanceof CompItem)) {
-    return { applied: 0, message: "Open a composition first." };
+function layerPosition(layer: Layer, p: Property): boolean {
+  check(p.matchName !== "ADBE Vector Position",
+    "Shape group Position uses group coordinates. Select the layer's Transform > Position");
+  if (p.matchName !== "ADBE Position") {
+    check(p.propertyValueType === PropertyValueType.OneD, "Select a scalar or the layer's Transform > Position");
+    return false;
   }
+  check(p.propertyDepth === 2 && p.propertyGroup(1).matchName === "ADBE Transform Group",
+    "Position must belong to the layer's own Transform group");
+  const threeD = (layer as AVLayer).threeDLayer;
+  check(threeD !== true, "3D layer Position is unsupported. Select a 2D layer");
+  check(threeD === false, "Cannot verify that the Position layer is 2D");
+  check(p.isSeparationLeader === true && p.dimensionsSeparated === false,
+    "Combined Position required. Select a separate scalar axis or rejoin dimensions");
+  check(p.isSpatial === true && (p.propertyValueType === PropertyValueType.TwoD_SPATIAL ||
+    p.propertyValueType === PropertyValueType.ThreeD_SPATIAL), "Layer Position must have a spatial value type");
+  return true;
+}
 
-  let applied = 0;
-  app.beginUndoGroup("H-Toolbelt: Apply Easing");
+function copyValue(p: Property, i: number, spatial: boolean): Sample["value"] {
+  const value = p.keyValue(i) as unknown as number | number[];
+  if (typeof value === "number" && !spatial && valid(value)) return value;
+  if (spatial && value instanceof Array && valid(value[0]) && valid(value[1])) {
+    if (value.length === 2) return [value[0], value[1]];
+    if (value.length === 3 && valid(value[2])) return [value[0], value[1], value[2]];
+  }
+  throw new Error(spatial ? "Position needs two or three finite components" : "Invalid scalar value");
+}
+function readKeys(record: RecordSet): Sample[] {
+  const p = record.property;
+  const keys: Sample[] = [];
+  check(!record.layer.locked && p.canVaryOverTime, "Locked or unkeyable");
+  check(readExpression(p) === "", "Existing or unreadable expression");
+  const spatial = layerPosition(record.layer, p);
+  check(p.isInterpolationTypeValid(KeyframeInterpolationType.BEZIER), "Bezier unavailable");
+  if (spatial) {
+    for (let j = 1; j <= record.total; j++) check(p.keyRoving(j) === false, "Roving keys");
+  }
+  for (let k = 0; k < record.indices.length; k++) {
+    const i = record.indices[k];
+    const time = p.keyTime(i);
+    check(valid(i) && i >= 1 && i <= record.total && Math.floor(i) === i &&
+      valid(time) && (!k || (i > keys[k - 1].index && time > keys[k - 1].time)), "Invalid key order");
+    const value = copyValue(p, i, spatial);
+    const left = spatial ? p.keyInSpatialTangent(i) : [];
+    const right = spatial ? p.keyOutSpatialTangent(i) : [];
+    if (spatial) record.geometry.push(left.join(",") + "/" + right.join(","));
+    const s = state(p, i);
+    record.states.push(s);
+    keys.push({ index: i, time, value,
+      holdIn: s.incoming === KeyframeInterpolationType.HOLD,
+      holdOut: s.outgoing === KeyframeInterpolationType.HOLD,
+      curvedIn: spatial && nonzero(left),
+      curvedOut: spatial && nonzero(right) });
+  }
+  return keys;
+}
+
+function capture(): Snapshot {
+  const comp = app.project.activeItem;
+  if (!(comp instanceof CompItem)) throw new Error("Open a composition first");
+  const records: RecordSet[] = [];
+  const targets: Target[] = [];
+  const layers = comp.selectedLayers;
+  for (let l = 0; l < layers.length; l++) {
+    const layer = layers[l];
+    const props = layer.selectedProperties;
+    for (let j = 0; j < props.length; j++) {
+      if (props[j].propertyType !== PropertyType.PROPERTY) continue;
+      const p = props[j] as Property;
+      const indices = p.selectedKeys.slice(0).sort((a, b) => a - b);
+      const record: RecordSet = { layer, property: p, indices, total: p.numKeys, states: [], geometry: [] };
+      const target: Target = { label: layer.name + " / " + p.name, keys: [], count: indices.length, refusal: "" };
+      if (indices.length) {
+        try { target.keys = readKeys(record); }
+        catch (e) { target.refusal = String(e).replace(/^Error:\s*/, ""); }
+      }
+      records.push(record);
+      targets.push(target);
+    }
+  }
+  return { comp, records, targets };
+}
+
+// Diagnostic failures must never authorize or prevent a write. Only numeric
+// components leave the host, never expression text or document contents.
+function field(read: () => string | number | boolean): string {
   try {
-    const layers = comp.selectedLayers;
-    for (let li = 0; li < layers.length; li++) {
-      const props = layers[li].selectedProperties;
-      for (let pi = 0; pi < props.length; pi++) {
-        const prop = props[pi];
-        if (prop.propertyType !== PropertyType.PROPERTY) continue;
-        applied += applyToProperty(prop as Property, b);
+    const result = read();
+    return result === undefined ? "n/a" : String(result);
+  } catch (e) { return "unavailable"; }
+}
+
+function typeName(type: PropertyValueType): string {
+  if (type === PropertyValueType.OneD) return "OneD";
+  if (type === PropertyValueType.TwoD) return "TwoD";
+  if (type === PropertyValueType.ThreeD) return "ThreeD";
+  if (type === PropertyValueType.TwoD_SPATIAL) return "TwoD_SPATIAL";
+  if (type === PropertyValueType.ThreeD_SPATIAL) return "ThreeD_SPATIAL";
+  return String(type);
+}
+
+function interpolation(type: KeyframeInterpolationType): string {
+  if (type === KeyframeInterpolationType.BEZIER) return "BEZIER";
+  if (type === KeyframeInterpolationType.LINEAR) return "LINEAR";
+  if (type === KeyframeInterpolationType.HOLD) return "HOLD";
+  return "unknown";
+}
+
+function describe(record: RecordSet): string {
+  const p = record.property, layer = record.layer;
+  const lines = [
+    field(() => layer.name) + " [" + field(() => layer.matchName) + "]",
+    "threeDLayer = " + field(() => (layer as AVLayer).threeDLayer),
+    "Groups = " + field(() => {
+      const groups: string[] = [];
+      for (let d = p.propertyDepth - 1; d > 0; d--) {
+        const group = p.propertyGroup(d);
+        groups.push(group.name + " [" + group.matchName + "]");
+      }
+      return groups.join(" > ");
+    }),
+    field(() => p.name) + " [" + field(() => p.matchName) + "]",
+    "propertyValueType = " + field(() => typeName(p.propertyValueType)),
+    "isSpatial = " + field(() => p.isSpatial),
+    "isSeparationLeader = " + field(() => p.isSeparationLeader) +
+      ", follower = " + field(() => p.isSeparationFollower) +
+      ", dimensionsSeparated = " + field(() => p.isSeparationLeader ? p.dimensionsSeparated : "n/a"),
+    "Selected keys = " + record.indices.length,
+  ];
+  for (let k = 0; k < record.indices.length; k++) {
+    const i = record.indices[k];
+    lines.push("K" + i + " at " + field(() => p.keyTime(i)) + " s · " + field(() => {
+      const v = p.keyValue(i) as unknown;
+      if (typeof v === "number") return "1 component [" + v + "]";
+      if (!(v instanceof Array)) return "non-numeric";
+      for (let j = 0; j < v.length; j++) if (typeof v[j] !== "number") return "non-numeric";
+      return v.length + " components [" + v.join(", ") + "]";
+    }));
+    lines.push("Temporal in/out = " + field(() => interpolation(p.keyInInterpolationType(i))) +
+      "/" + field(() => interpolation(p.keyOutInterpolationType(i))) +
+      ", auto = " + field(() => p.keyTemporalAutoBezier(i)) +
+      ", continuous = " + field(() => p.keyTemporalContinuous(i)));
+    if (field(() => p.isSpatial) === "true") {
+      lines.push("Tangents in/out = [" + field(() => p.keyInSpatialTangent(i).join(", ")) +
+        "] / [" + field(() => p.keyOutSpatialTangent(i).join(", ")) +
+        "], roving = " + field(() => p.keyRoving(i)));
+    }
+  }
+  return lines.join("\n");
+}
+
+// Keep host objects on the host. A ticket authorizes only this exact read.
+let serial = 0;
+let inspected: Snapshot | null = null;
+export function inspectEasing(): Inspection {
+  inspected = null;
+  inspected = capture();
+  const diagnostics: string[] = [];
+  for (let i = 0; i < inspected.records.length; i++) diagnostics.push(describe(inspected.records[i]));
+  return { ticket: ++serial, targets: inspected.targets, diagnostics };
+}
+
+function sameScope(a: Snapshot, b: Snapshot): boolean {
+  if (a.comp !== b.comp || JSON.stringify(a.targets) !== JSON.stringify(b.targets)) return false;
+  for (let i = 0; i < a.records.length; i++) {
+    const x = a.records[i], y = b.records[i];
+    if (x.layer !== y.layer || x.property !== y.property || x.total !== y.total ||
+        x.indices.join(",") !== y.indices.join(",") || x.geometry.join("|") !== y.geometry.join("|")) return false;
+  }
+  return true;
+}
+interface Edit {
+  p: Property;
+  before: State;
+  after: State;
+}
+function write(p: Property, s: State) {
+  p.setInterpolationTypeAtKey(s.index, s.incoming, s.outgoing);
+  p.setTemporalEaseAtKey(s.index, [new KeyframeEase(s.left.speed, s.left.influence)],
+    [new KeyframeEase(s.right.speed, s.right.influence)]);
+}
+function close(a: EaseSide, b: EaseSide) {
+  return Math.abs(a.speed - b.speed) <= 0.00001 * Math.max(1, Math.abs(b.speed)) &&
+    Math.abs(a.influence - b.influence) <= 0.0001;
+}
+function verify(p: Property, s: State) {
+  const actual = state(p, s.index);
+  check(actual.incoming === s.incoming && actual.outgoing === s.outgoing &&
+    close(actual.left, s.left) && close(actual.right, s.right), "Temporal readback mismatch");
+}
+
+export function applyEasing(curve: Bezier, mode: Mode, ticket: number): ApplyEasingResult {
+  const previous = inspected;
+  inspected = null;
+  const changed = { applied: 0, message: "Selection changed. Refresh and review before applying." };
+  if (!previous || ticket !== serial) return changed;
+  const edits: Edit[] = [];
+  let skipped = "";
+  let current: Snapshot;
+  try {
+    current = capture();
+    if (!sameScope(previous, current)) return changed;
+    const plan = planEasing(current.targets, curve, mode);
+    skipped = plan.skipped.length ? " Skipped " + plan.skipped.join(" / ") : "";
+    if (!plan.segments) return { applied: 0, message: skipped || "Select consecutive keys." };
+    for (let r = 0; r < plan.runs.length; r++) {
+      const run = plan.runs[r], parts = run.segments;
+      const record = current.records[run.target];
+      let pos = 0;
+      while (record.states[pos].index !== parts[0].start.index) pos++;
+      for (let i = 0; i <= parts.length; i++) {
+        const before = record.states[pos + i];
+        const after = {
+          index: before.index,
+          incoming: i ? KeyframeInterpolationType.BEZIER : before.incoming,
+          outgoing: i < parts.length ? KeyframeInterpolationType.BEZIER : before.outgoing,
+          left: i ? parts[i - 1].ease.in : before.left,
+          right: i < parts.length ? parts[i].ease.out : before.right,
+        };
+        edits.push({ p: record.property, before, after });
       }
     }
+  } catch (e) {
+    return { applied: 0, message: "Unable to plan. " + String(e) };
+  }
+  let attempted = 0;
+  app.beginUndoGroup("H-Toolbelt: Apply Easing");
+  try {
+    while (attempted < edits.length) {
+      const edit = edits[attempted++];
+      write(edit.p, edit.after);
+    }
+    for (let i = 0; i < edits.length; i++) verify(edits[i].p, edits[i].after);
+    check(sameScope(current, capture()), "Key data changed");
+    return { applied: edits.length, message: "Applied to " + edits.length + " keyframes." + skipped };
+  } catch (error) {
+    let restored = true;
+    for (let i = attempted - 1; i >= 0; i--) {
+      try { write(edits[i].p, edits[i].before); }
+      catch (e) { restored = false; }
+    }
+    try {
+      for (let i = 0; i < attempted; i++) verify(edits[i].p, edits[i].before);
+      if (!sameScope(current, capture())) restored = false;
+    } catch (e) { restored = false; }
+    return { applied: 0, message: (restored ? "Restored temporal settings. " : "Possible partial edit. Use Undo. ") + String(error) };
   } finally {
     app.endUndoGroup();
   }
-
-  if (applied === 0) {
-    return { applied: 0, message: NO_SELECTION_MESSAGE };
-  }
-  return { applied: applied, message: "Applied to " + applied + " keyframes" };
-};
-
-/** Apply the ease to one keyframable property. Returns the count of eased keys. */
-const applyToProperty = (prop: Property, b: Bezier): number => {
-  if (!prop.canVaryOverTime || prop.numKeys < 2) return 0;
-
-  const selKeys = prop.selectedKeys;
-  if (!selKeys || selKeys.length < 2) return 0;
-
-  // Only numeric properties expose a value delta we can turn into a speed.
-  const dims = getValueDimensions(readValue(prop, selKeys[0]));
-  if (dims === 0) return 0;
-
-  let eased = false;
-  for (let s = 0; s < selKeys.length - 1; s++) {
-    const iA = selKeys[s];
-    const iB = selKeys[s + 1];
-
-    const timeDelta = prop.keyTime(iB) - prop.keyTime(iA);
-    if (timeDelta <= 0) continue;
-
-    const valueDelta = getValueDelta(prop, iA, iB, dims);
-
-    let ease;
-    try {
-      ease = bezierToTemporalEase(b, timeDelta, valueDelta);
-    } catch (e) {
-      continue;
-    }
-
-    // Ensure the relevant side of each key is Bezier, preserving the opposite
-    // side so segments outside the selection are left untouched.
-    prop.setInterpolationTypeAtKey(
-      iA,
-      prop.keyInInterpolationType(iA),
-      KeyframeInterpolationType.BEZIER
-    );
-    prop.setInterpolationTypeAtKey(
-      iB,
-      KeyframeInterpolationType.BEZIER,
-      prop.keyOutInterpolationType(iB)
-    );
-
-    // Read the existing, correctly-sized ease tuples (this transparently
-    // handles spatial Position, whose temporal ease is 1-D even for a 2-D/3-D
-    // value), mutate the target side in place, and write both sides back.
-    const aIn = prop.keyInTemporalEase(iA);
-    const aOut = prop.keyOutTemporalEase(iA);
-    setSide(aOut, ease.out);
-    setTemporalEase(prop, iA, aIn, aOut);
-
-    const bIn = prop.keyInTemporalEase(iB);
-    const bOut = prop.keyOutTemporalEase(iB);
-    setSide(bIn, ease.in);
-    setTemporalEase(prop, iB, bIn, bOut);
-
-    eased = true;
-  }
-
-  return eased ? selKeys.length : 0;
-};
-
-/** Overwrite every dimension of an ease tuple with the same side values. */
-const setSide = (eases: EaseTuple, side: EaseSide): void => {
-  for (let d = 0; d < eases.length; d++) {
-    eases[d].speed = side.speed;
-    eases[d].influence = side.influence;
-  }
-};
-
-/**
- * Set both temporal ease sides of a key. The tuple lengths always match the
- * property's dimensionality (they come straight from AE); the cast only selects
- * a single overload for the compiler.
- */
-const setTemporalEase = (
-  prop: Property,
-  keyIndex: number,
-  inEase: EaseTuple,
-  outEase: EaseTuple
-): void => {
-  prop.setTemporalEaseAtKey(
-    keyIndex,
-    inEase as [KeyframeEase],
-    outEase as [KeyframeEase]
-  );
-};
-
-/** Read a keyframe value as a scalar or numeric vector. */
-const readValue = (prop: Property, keyIndex: number): number | number[] => {
-  return prop.keyValue(keyIndex) as unknown as number | number[];
-};
-
-/** Dimension count of a keyframe value; 0 if it is not numeric. */
-const getValueDimensions = (value: number | number[]): number => {
-  if (value instanceof Array) return value.length;
-  if (typeof value === "number") return 1;
-  return 0;
-};
-
-/** Scalar value change between two keyframes (euclidean magnitude if vector). */
-const getValueDelta = (
-  prop: Property,
-  iA: number,
-  iB: number,
-  dims: number
-): number => {
-  const a = readValue(prop, iA);
-  const b = readValue(prop, iB);
-  if (dims === 1) {
-    return Math.abs((b as number) - (a as number));
-  }
-  let sumSquares = 0;
-  for (let d = 0; d < dims; d++) {
-    const diff = (b as number[])[d] - (a as number[])[d];
-    sumSquares += diff * diff;
-  }
-  return Math.sqrt(sumSquares);
-};
+}

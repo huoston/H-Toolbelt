@@ -1,5 +1,9 @@
 # Roadmap
 
+The local workspace redesign, typed registry, easing inspection, consecutive-run
+planning and per-property feedback await native AE verification. The released
+features below describe the earlier layout.
+
 Priority order, not a schedule. There are no dates here on purpose: this is a
 side project, and a date would be a promise the project does not control.
 
@@ -203,9 +207,7 @@ with how the rest of the panel behaves.
 
 Not commitments. Roughly in order of how likely they are to happen.
 
-- **Per-property refusal messages for Easings.** The other tools name what they
-  skipped and why; Easings skips silently. Closing that gap is the most obvious
-  inconsistency in the panel today. See [LIMITATIONS](./LIMITATIONS.md#easings).
+
 - **Usage GIFs in the README.** A motion-design tool that shows no motion is a
   poor advertisement for itself.
 - **Producer signing certificate.** The `.zxp` is self-signed today, so
@@ -252,8 +254,10 @@ technique is its own change.
 
 - **Hosts other than After Effects.** The tools are built around AE's layer and
   property model.
-- **Any network feature.** No telemetry, no update checks, no license server. The
-  panel works offline and will stay that way.
+- **Update checks and license servers.** The current panel works offline.
+
+The separate telemetry Worker and contract have no sender in the current
+panel. Any future integration remains a separate product decision.
 
 ## Suggesting something
 

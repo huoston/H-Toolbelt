@@ -142,11 +142,9 @@
   .htb-tool-name {
     margin: 0;
     min-width: 0;
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--htb-text-muted, #9a9a9a);
+    font-size: 21px;
+    font-weight: 500;
+    letter-spacing: -0.4px;
   }
 
   // The vertical margins keep the row at the height of the title, so the button
@@ -230,7 +228,7 @@
 
   .htb-tool-help-heading {
     margin: 8px 0 3px;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.08em;

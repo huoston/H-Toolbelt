@@ -83,50 +83,35 @@ const MN_VECTOR_ROTATION = "ADBE Vector Rotation";
 
 const NO_SELECTION_MESSAGE = "Select one or more layers first.";
 
-/**
- * Accumulates why layers were refused, so the UI can report a count plus the
- * predominant reason instead of a wall of text.
- */
+/** Keep each distinct reason so an earlier refusal cannot hide an Undo warning. */
 interface SkipLog {
   reasons: string[];
-  counts: number[];
   total: number;
 }
 
 const newSkipLog = (): SkipLog => {
-  return { reasons: [], counts: [], total: 0 };
+  return { reasons: [], total: 0 };
 };
 
 const addSkip = (log: SkipLog, reason: string): void => {
   log.total++;
   for (let i = 0; i < log.reasons.length; i++) {
     if (log.reasons[i] === reason) {
-      log.counts[i]++;
       return;
     }
   }
   log.reasons.push(reason);
-  log.counts.push(1);
-};
-
-/** The reason that accounts for the most skipped items. */
-const predominantReason = (log: SkipLog): string => {
-  let best = 0;
-  for (let i = 1; i < log.counts.length; i++) {
-    if (log.counts[i] > log.counts[best]) best = i;
-  }
-  return log.reasons.length > 0 ? log.reasons[best] : "";
 };
 
 /** Compose the final user-facing message for a run. */
 const buildMessage = (applied: number, noun: string, log: SkipLog): string => {
   if (applied === 0 && log.total === 0) return NO_SELECTION_MESSAGE;
   if (applied === 0) {
-    return "Skipped " + log.total + " " + noun + "(s): " + predominantReason(log);
+    return "Skipped " + log.total + " " + noun + "(s): " + log.reasons.join("; ");
   }
   let msg = "Applied to " + applied + " " + noun + "(s)";
   if (log.total > 0) {
-    msg += "; skipped " + log.total + ": " + predominantReason(log);
+    msg += "; skipped " + log.total + ": " + log.reasons.join("; ");
   }
   return msg;
 };
@@ -521,20 +506,47 @@ const applyToLayer = (
 
   const shifted = shiftPositionKeys(keys, offset);
 
-  // Anchor first, then position. Both are inside the caller's single undo group,
-  // so a failure between them reverts as one step rather than leaving the layer
-  // displaced.
-  setVec(anchorProp, [target[0], target[1]], anchorVec);
+  return writeMove(name, anchorProp, anchorVec, target, positionProp, staticValue,
+    staticValue ? offsetPositionValue(staticValue, offset) : null, keys, shifted);
+};
 
-  if (staticValue) {
-    positionProp.setValue(offsetPositionValue(staticValue, offset));
-  } else {
-    for (let i = 0; i < shifted.length; i++) {
-      positionProp.setValueAtTime(shifted[i].time, shifted[i].value);
+// An undo group alone cannot roll back a failed second write. Include the
+// throwing setter in recovery because it may have changed the property.
+const writeMove = (
+  name: string, anchor: Property, original: number[], target: Vec2,
+  position: Property, previous: number[] | null, next: number[] | null,
+  keys: PositionKey[], shifted: PositionKey[]
+): string | null => {
+  let attempted = 0;
+  try {
+    setVec(anchor, target, original);
+    if (next) {
+      attempted = 1;
+      position.setValue(next);
+    } else {
+      for (let i = 0; i < shifted.length; i++) {
+        attempted = i + 1;
+        position.setValueAtTime(shifted[i].time, shifted[i].value);
+      }
     }
+    return null;
+  } catch (e) {
+    let partial = false;
+    for (let i = attempted - 1; i >= 0; i--) {
+      try {
+        if (previous) position.setValue(previous);
+        else position.setValueAtTime(keys[i].time, keys[i].value);
+      } catch (restoreError) {
+        partial = true;
+      }
+    }
+    try {
+      anchor.setValue(original);
+    } catch (restoreError) {
+      partial = true;
+    }
+    return name + (partial ? ": possible partial edit. Use Undo." : ": write failed, original values reapplied.");
   }
-
-  return null;
 };
 
 /* -------------------------------------------------------------------------- */
@@ -696,7 +708,6 @@ const applyToShapeGroup = (
     rotation
   );
 
-  setVec(anchorProp, move.newAnchor, anchorVec);
-  setVec(positionProp, move.newPosition, positionVec);
-  return null;
+  return writeMove(gname, anchorProp, anchorVec, move.newAnchor, positionProp,
+    positionVec, move.newPosition, [], []);
 };

@@ -74,8 +74,11 @@ const REQUIRED_TOKENS = [
   // shared/dynamics — DYNAMICS_PRESETS, one label per kind.
   '"Bounce Medium"',
   '"Elastic Hard"',
-  // main.svelte — the section heading, which only exists as template text.
-  "Layer Sequencer",
+  // Workspace and the typed selection bridge.
+  "Sequencer",
+  "inspectEasing",
+  "Pass through",
+  "Apply dynamics",
   // shared/loop — LOOP_TYPES / LOOP_DIRECTIONS ids, which are also the strings
   // baked into the generated expression text.
   '"pingpong"',

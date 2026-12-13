@@ -7,6 +7,8 @@ expression. It writes After Effects' own `loopOut()` or `loopIn()` onto the
 properties you have selected, from the **Loops** section of the Motion tab. The
 keyframes themselves are not changed. **Clear** removes expressions again.
 
+Continue disables the keyframe count and omits it from the host call.
+
 ## How to use
 
 1. In the timeline, select an animated property by its name, with two or more
@@ -16,7 +18,7 @@ keyframes themselves are not changed. **Clear** removes expressions again.
 3. Optional: Keys limits how much of the animation loops, counted from the end for
    Out or from the start for In (1 = two keyframes). 0 loops everything. Continue
    does not use it.
-4. Click **Apply**, then play past the last keyframe (Out) or before the first (In).
+4. Click **Apply loop**, then play past the last keyframe (Out) or before the first (In).
    The layer must extend beyond the animation, or there is nothing to see.
 
 To remove expressions, select the properties and click **Clear**.
