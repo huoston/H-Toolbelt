@@ -81,10 +81,11 @@ it("keeps nonzero speed on straight paths and stops at corners and reversals", (
 class Ease {
   constructor(public speed: number, public influence: number) {}
 }
-function property(spatial = false, depth?: number) {
+function property(spatial = false, depth?: number, total = 4) {
   const values = spatial ? [[0,0],[2,0],[7,0],[7,5]].map(xy =>
     depth === undefined ? xy : [...xy, depth]) : [0,2,7,5];
-  const tangent = () => depth === undefined ? [0,0] : [0,0,0];
+  values.length = total;
+  const tangent = (_i: number) => depth === undefined ? [0,0] : [0,0,0];
   const groups = [{ name: "Transform", matchName: "ADBE Transform Group" }];
   const states = values.map(() => ({ incoming: 1, outgoing: 1, left: new Ease(7,20), right: new Ease(6,40) }));
   return {
@@ -94,7 +95,7 @@ function property(spatial = false, depth?: number) {
     groups, get propertyDepth() { return groups.length + 1; },
     propertyGroup: (up: number) => groups[up-1],
     isSpatial: spatial, isSeparationLeader: spatial, isSeparationFollower: false, dimensionsSeparated: false,
-    canVaryOverTime: true, expression: "", numKeys: 4,
+    canVaryOverTime: true, expression: "", numKeys: total,
     selectedKeys: [1,2,3], states, values, isInterpolationTypeValid: () => true,
     keyTemporalAutoBezier: () => false, keyTemporalContinuous: () => false,
     keyRoving: () => false, keyInSpatialTangent: tangent, keyOutSpatialTangent: tangent,
@@ -106,7 +107,7 @@ function property(spatial = false, depth?: number) {
     setInterpolationTypeAtKey: vi.fn((i: number, incoming: number, outgoing: number) => {
       Object.assign(states[i-1], { incoming, outgoing });
     }),
-    setTemporalEaseAtKey: vi.fn((i: number, [left]: Ease[], [right]: Ease[]) => {
+    setTemporalEaseAtKey: vi.fn((i: number, [left]: Ease[], [right]: Ease[] = [left]) => {
       Object.assign(states[i-1], { left, right });
     }),
   };
@@ -126,6 +127,135 @@ function fixture(...props: ReturnType<typeof property>[]) {
   return host;
 }
 afterEach(() => { vi.unstubAllGlobals(); });
+
+const quad = EASING_PRESETS.find(p => p.label === "Quad In-Out")!.bezier;
+function position(total = 3, first = 1) {
+  const p = property(true, undefined, total);
+  p.selectedKeys = [first, first + 1];
+  return p;
+}
+function expectNoWrites(p: ReturnType<typeof property>, host: ReturnType<typeof fixture>) {
+  expect(p.setInterpolationTypeAtKey).not.toHaveBeenCalled();
+  expect(p.setTemporalEaseAtKey).not.toHaveBeenCalled();
+  expect(host.beginUndoGroup).not.toHaveBeenCalled();
+  expect(host.endUndoGroup).not.toHaveBeenCalled();
+}
+
+it.each([[3,1],[3,2],[2,1]])("edits only the selected sides of %i Position keys starting at K%i", (total, first) => {
+  const p = position(total, first);
+  const host = fixture(p);
+  p.states[1].right = new Ease(23, 61);
+  const before = structuredClone(p.states);
+  const path = () => p.values.map((value, k) => [p.keyTime(k+1), value, p.keyInSpatialTangent(k+1), p.keyOutSpatialTangent(k+1)]);
+  const geometry = structuredClone(path());
+  const read = inspectEasing();
+  expectNoWrites(p, host);
+  expect(read.diagnostics[0]).toContain("Selected keys = 2 of " + total);
+  expect(read.diagnostics[0]).toContain("keyOutTemporalEase(2)");
+  const plan = planEasing(read.targets, quad, "each");
+  expect(plan.segments).toBe(1);
+  expect(planEasing(read.targets, quad, "pass").segments).toBe(0);
+  expect(applyEasing(quad, "each", read.ticket).applied).toBe(2);
+  const pair = plan.runs[0].segments[0].ease;
+  expect(p.states[first-1]).toEqual({ ...before[first-1], outgoing: 2, right: pair.out });
+  expect(p.states[first]).toEqual({ ...before[first], incoming: 2, left: pair.in });
+  if (total === 3 && first === 1) {
+    expect(p.states[1].right).toEqual(before[1].right);
+    expect(p.states[2]).toEqual(before[2]);
+  }
+  if (first === 2) expect(p.states[0]).toEqual(before[0]);
+  expect(p.selectedKeys).toEqual([first, first+1]);
+  expect(path()).toEqual(geometry);
+  expect(host.beginUndoGroup).toHaveBeenCalledTimes(1);
+  expect(host.endUndoGroup).toHaveBeenCalledTimes(1);
+});
+
+it("does not bridge a gap in Position", () => {
+  const p = position(), host = fixture(p);
+  p.selectedKeys = [1,3];
+  const read = inspectEasing();
+  expect(planEasing(read.targets, quad, "each").segments).toBe(0);
+  expect(applyEasing(quad, "each", read.ticket).applied).toBe(0);
+  expectNoWrites(p, host);
+});
+
+it.each([
+  ["propertyGroup", () => undefined, "undefined"],
+  ["propertyGroup", () => null, "null"],
+  ["propertyGroup", () => ({}), "matchName"],
+  ["propertyGroup", () => { throw new Error("group"); }, "call threw"],
+  ["keyOutSpatialTangent", () => undefined, "undefined"],
+  ["keyInSpatialTangent", () => null, "null"],
+  ["keyOutSpatialTangent", () => [], "empty array"],
+  ["keyInSpatialTangent", () => [0,NaN], "unexpected"],
+  ["keyInSpatialTangent", () => { throw new Error("tangent"); }, "call threw"],
+  ["keyOutTemporalEase", () => undefined, "undefined"],
+  ["keyInTemporalEase", () => null, "null"],
+  ["keyOutTemporalEase", () => [], "empty array"],
+  ["keyInTemporalEase", () => [undefined], "[0] undefined"],
+  ["keyOutTemporalEase", () => [null], "[0] null"],
+  ["keyInTemporalEase", () => [{ speed: 1 }], "influence"],
+  ["keyInTemporalEase", () => [{ get speed() { throw new Error("speed"); } }], "return read threw"],
+  ["keyOutTemporalEase", () => { throw new Error("ease"); }, "call threw"],
+] as const)("blocks unsafe %s reads (%s, %s)", (method, fail, detail) => {
+  const p = position(), host = fixture(p);
+  const original = p[method];
+  const index = method === "propertyGroup" ? 1 : 2;
+  Object.assign(p, { [method]: (i: number) => i === index ? fail() : original(i) });
+  const read = inspectEasing();
+  expect(read.diagnostics[0]).toContain(method + "(" + index + ")");
+  expect(read.diagnostics[0]).toContain(detail);
+  expect(read.targets[0].refusal).toContain("Selection diagnostics");
+  expect(applyEasing(quad, "each", read.ticket).applied).toBe(0);
+  expectNoWrites(p, host);
+});
+
+it.each([[undefined], [null], [[]]])("accepts absent unused ends only at the track boundaries (%s)", missing => {
+  const p = position(2);
+  fixture(p);
+  const absent = missing as never;
+  p.keyInSpatialTangent = i => i === 1 ? absent : [0,0];
+  p.keyOutSpatialTangent = i => i === 2 ? absent : [0,0];
+  p.keyInTemporalEase = i => i === 1 ? absent : [p.states[i-1].left];
+  p.keyOutTemporalEase = i => i === 2 ? absent : [p.states[i-1].right];
+  const read = inspectEasing();
+  expect(read.diagnostics[0]).toContain("unused");
+  expect(applyEasing(quad, "each", read.ticket).applied).toBe(2);
+});
+
+it("keeps the whole command read-only if a required read fails on another property", () => {
+  const a = property(), b = position(), host = fixture(a,b);
+  b.keyOutTemporalEase = () => [];
+  const read = inspectEasing();
+  expect(planEasing(read.targets, quad, "each").segments).toBe(0);
+  expect(applyEasing(quad, "each", read.ticket).applied).toBe(0);
+  expectNoWrites(a, host);
+  expectNoWrites(b, host);
+});
+
+it("blocks all writes if K2 outgoing easing becomes unavailable during revalidation", () => {
+  const p = position(), host = fixture(p), read = inspectEasing();
+  p.keyOutTemporalEase = i => i === 2 ? [] : [p.states[i-1].right];
+  expect(applyEasing(quad, "each", read.ticket).message).toContain("K2 outgoing");
+  expectNoWrites(p, host);
+});
+
+it("rejects a changed exterior ease before writing", () => {
+  const p = position(), host = fixture(p), read = inspectEasing();
+  p.states[1].right.speed++;
+  expect(applyEasing(quad, "each", read.ticket).message).toContain("Selection changed");
+  expectNoWrites(p, host);
+});
+
+it("restores both selected Position keys after a failed write and verifies the exterior side", () => {
+  const p = position(), host = fixture(p);
+  const before = structuredClone(p.states);
+  p.setTemporalEaseAtKey.mockImplementationOnce(() => {});
+  expect(applyEasing(quad, "each", inspectEasing().ticket).message).toContain("Restored");
+  expect(p.states).toEqual(before);
+  expect(p.selectedKeys).toEqual([1,2]);
+  expect(host.endUndoGroup).toHaveBeenCalledTimes(1);
+});
 
 it.each([undefined, 0, 19])("enables a 2D layer pair and preserves all Position components (Z = %s)", z => {
   const p = property(true, z);

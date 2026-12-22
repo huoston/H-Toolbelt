@@ -59,7 +59,7 @@
     if (reading) return "Checking the current selection…";
     if (plan.segments) return "";
     if (notice) return notice;
-    const refusal = targets.find(t => t.refusal);
+    const refusal = targets.find(t => t.readFailed) ?? targets.find(t => t.refusal);
     if (refusal) return refusal.refusal;
     if (plan.keys < 2) return "Select at least two consecutive keyframes.";
     if (mode === "pass" && plan.keys < 3) return "Pass through needs three consecutive keys. Choose Each segment for two.";

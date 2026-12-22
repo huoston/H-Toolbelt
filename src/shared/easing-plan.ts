@@ -21,6 +21,7 @@ export interface Target {
   label: string;
   count: number;
   refusal: string;
+  readFailed?: boolean;
   keys: Sample[];
 }
 export interface Inspection {
@@ -118,9 +119,13 @@ export function planEasing(targets: Target[], curve: Bezier, mode: Mode): Plan {
   }
   const plan: Plan = { runs: [], skipped: [], groups: 0, keys: 0, segments: 0, stops: 0 };
   for (let t = 0; t < targets.length; t++) {
+    plan.keys += targets[t].count;
+    if (targets[t].readFailed) plan.skipped.push(targets[t].label + " · " + targets[t].refusal);
+  }
+  if (plan.skipped.length) return plan;
+  for (let t = 0; t < targets.length; t++) {
     const target = targets[t];
     const keys = target.keys;
-    plan.keys += target.count;
     if (target.refusal || !keys.length) {
       plan.skipped.push(target.label + " · " + (target.refusal || "Select keyframes"));
       continue;

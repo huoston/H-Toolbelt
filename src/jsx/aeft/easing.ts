@@ -29,8 +29,8 @@ interface State {
   index: number;
   incoming: KeyframeInterpolationType;
   outgoing: KeyframeInterpolationType;
-  left: EaseSide;
-  right: EaseSide;
+  left: EaseSide | null;
+  right: EaseSide | null;
 }
 interface RecordSet {
   layer: Layer;
@@ -39,6 +39,8 @@ interface RecordSet {
   total: number;
   states: State[];
   geometry: string[];
+  reads: string[];
+  failed: boolean;
 }
 interface Snapshot {
   comp: CompItem;
@@ -52,11 +54,80 @@ function check(value: boolean, reason: string) {
 function valid(n: number) {
   return typeof n === "number" && isFinite(n);
 }
-function side(e: KeyframeEase): EaseSide {
-  check(valid(e.speed) && valid(e.influence) && e.influence >= 0.1 && e.influence <= 100, "Invalid ease");
-  return { speed: e.speed, influence: e.influence };
+function absence(value: unknown): string {
+  if (value === undefined) return "undefined";
+  if (value === null) return "null";
+  return value instanceof Array && !value.length ? "empty array" : "";
 }
-function state(p: Property, index: number): State {
+
+// Capture the original result. A second host call could hide a transient failure.
+function nativeRead<T, U>(record: RecordSet, label: string, reason: string,
+    call: () => T, decode: (value: T) => U, unused = false): U | null {
+  const prefix = "readKeys · " + label + " · ";
+  let stage = "call";
+  let problem: string;
+  try {
+    const value = call();
+    stage = "return read";
+    const missing = absence(value);
+    if (!missing) {
+      const result = decode(value);
+      const detail = typeof result === "object" && result !== null ? JSON.stringify(result) : String(result);
+      record.reads.push(prefix + detail);
+      return result;
+    }
+    if (unused) {
+      record.reads.push(prefix + missing + " (unused)");
+      return null;
+    }
+    problem = "returned " + missing;
+  } catch (error) {
+    const message = String(error).replace(/^Error:\s*/, "");
+    problem = stage === "return read" && /^unexpected /.test(message) ? message : stage + " threw " + String(error);
+  }
+  record.failed = true;
+  record.reads.push(prefix + problem);
+  throw new Error(reason + ". See Selection diagnostics.");
+}
+
+function readSide<T, U>(record: RecordSet, i: number, incoming: boolean, kind: string,
+    call: () => T, decode: (value: T) => U): U | null {
+  const label = "K" + i + (incoming ? " in · keyIn" : " out · keyOut") + kind + "(" + i + ")";
+  const reason = "Cannot read K" + i + (incoming ? " incoming" : " outgoing") +
+    (kind === "SpatialTangent" ? " path" : " easing");
+  return nativeRead(record, label, reason, call, decode, incoming ? i === 1 : i === record.total);
+}
+
+function tangent(record: RecordSet, i: number, incoming: boolean) {
+  const p = record.property;
+  const v = readSide(record, i, incoming, "SpatialTangent",
+    () => incoming ? p.keyInSpatialTangent(i) : p.keyOutSpatialTangent(i), value => {
+      check(value instanceof Array && (value.length === 2 || value.length === 3) &&
+        valid(value[0]) && valid(value[1]) && (value.length === 2 || valid(value[2])),
+        "unexpected tangent shape or component");
+      return value.length === 2 ? [value[0], value[1]] : [value[0], value[1], value[2]];
+    });
+  record.geometry.push(v ? v.join(",") : "unused");
+  return v !== null && (v[0] !== 0 || v[1] !== 0 || (v.length === 3 && v[2] !== 0));
+}
+
+function ease(record: RecordSet, i: number, incoming: boolean) {
+  const p = record.property;
+  return readSide(record, i, incoming, "TemporalEase",
+    () => incoming ? p.keyInTemporalEase(i) : p.keyOutTemporalEase(i), v => {
+      check(v instanceof Array && v.length === 1, "unexpected ease array");
+      const e = v[0];
+      const missing = absence(e);
+      check(!missing, "unexpected [0] " + missing);
+      const speed = e.speed, influence = e.influence;
+      check(valid(speed), "unexpected speed " + typeof speed);
+      check(valid(influence) && influence >= 0.1 && influence <= 100, "unexpected influence " + typeof influence);
+      return { speed, influence };
+    });
+}
+
+function state(record: RecordSet, index: number): State {
+  const p = record.property;
   const incoming = p.keyInInterpolationType(index);
   const outgoing = p.keyOutInterpolationType(index);
   const known = (v: KeyframeInterpolationType) => v === KeyframeInterpolationType.BEZIER ||
@@ -64,23 +135,24 @@ function state(p: Property, index: number): State {
   check(known(incoming) && known(outgoing), "Invalid interpolation");
   check(p.keyTemporalAutoBezier(index) === false && p.keyTemporalContinuous(index) === false,
     "Separate linked or automatic temporal handles first");
-  return { index, incoming, outgoing, left: side(p.keyInTemporalEase(index)[0]),
-    right: side(p.keyOutTemporalEase(index)[0]) };
-}
-function nonzero(v: number[]) {
-  check((v.length === 2 || v.length === 3) && valid(v[0]) && valid(v[1]) &&
-    (v.length === 2 || valid(v[2])), "Unreadable spatial tangent");
-  return v[0] !== 0 || v[1] !== 0 || (v.length === 3 && v[2] !== 0);
+  return { index, incoming, outgoing, left: ease(record, index, true),
+    right: ease(record, index, false) };
 }
 
-function layerPosition(layer: Layer, p: Property): boolean {
+function layerPosition(record: RecordSet): boolean {
+  const layer = record.layer, p = record.property;
   check(p.matchName !== "ADBE Vector Position",
     "Shape group Position uses group coordinates. Select the layer's Transform > Position");
   if (p.matchName !== "ADBE Position") {
     check(p.propertyValueType === PropertyValueType.OneD, "Select a scalar or the layer's Transform > Position");
     return false;
   }
-  check(p.propertyDepth === 2 && p.propertyGroup(1).matchName === "ADBE Transform Group",
+  check(p.propertyDepth === 2 && nativeRead(record, "propertyGroup(1)", "Cannot verify the Position group",
+    () => p.propertyGroup(1), group => {
+      const name = group.matchName;
+      check(typeof name === "string" && !!name, "unexpected matchName " + typeof name);
+      return name;
+    }) === "ADBE Transform Group",
     "Position must belong to the layer's own Transform group");
   const threeD = (layer as AVLayer).threeDLayer;
   check(threeD !== true, "3D layer Position is unsupported. Select a 2D layer");
@@ -106,7 +178,7 @@ function readKeys(record: RecordSet): Sample[] {
   const keys: Sample[] = [];
   check(!record.layer.locked && p.canVaryOverTime, "Locked or unkeyable");
   check(readExpression(p) === "", "Existing or unreadable expression");
-  const spatial = layerPosition(record.layer, p);
+  const spatial = layerPosition(record);
   check(p.isInterpolationTypeValid(KeyframeInterpolationType.BEZIER), "Bezier unavailable");
   if (spatial) {
     for (let j = 1; j <= record.total; j++) check(p.keyRoving(j) === false, "Roving keys");
@@ -117,16 +189,14 @@ function readKeys(record: RecordSet): Sample[] {
     check(valid(i) && i >= 1 && i <= record.total && Math.floor(i) === i &&
       valid(time) && (!k || (i > keys[k - 1].index && time > keys[k - 1].time)), "Invalid key order");
     const value = copyValue(p, i, spatial);
-    const left = spatial ? p.keyInSpatialTangent(i) : [];
-    const right = spatial ? p.keyOutSpatialTangent(i) : [];
-    if (spatial) record.geometry.push(left.join(",") + "/" + right.join(","));
-    const s = state(p, i);
+    const curvedIn = spatial && tangent(record, i, true);
+    const curvedOut = spatial && tangent(record, i, false);
+    const s = state(record, i);
     record.states.push(s);
     keys.push({ index: i, time, value,
       holdIn: s.incoming === KeyframeInterpolationType.HOLD,
       holdOut: s.outgoing === KeyframeInterpolationType.HOLD,
-      curvedIn: spatial && nonzero(left),
-      curvedOut: spatial && nonzero(right) });
+      curvedIn, curvedOut });
   }
   return keys;
 }
@@ -144,11 +214,16 @@ function capture(): Snapshot {
       if (props[j].propertyType !== PropertyType.PROPERTY) continue;
       const p = props[j] as Property;
       const indices = p.selectedKeys.slice(0).sort((a, b) => a - b);
-      const record: RecordSet = { layer, property: p, indices, total: p.numKeys, states: [], geometry: [] };
+      const record: RecordSet = { layer, property: p, indices, total: p.numKeys, states: [], geometry: [],
+        reads: [], failed: false };
       const target: Target = { label: layer.name + " / " + p.name, keys: [], count: indices.length, refusal: "" };
       if (indices.length) {
         try { target.keys = readKeys(record); }
-        catch (e) { target.refusal = String(e).replace(/^Error:\s*/, ""); }
+        catch (e) {
+          target.refusal = String(e).replace(/^Error:\s*/, "");
+          if (record.failed) target.readFailed = true;
+          else record.reads.push("readKeys · " + target.refusal);
+        }
       }
       records.push(record);
       targets.push(target);
@@ -191,7 +266,7 @@ function describe(record: RecordSet): string {
       const groups: string[] = [];
       for (let d = p.propertyDepth - 1; d > 0; d--) {
         const group = p.propertyGroup(d);
-        groups.push(group.name + " [" + group.matchName + "]");
+        groups.push(group ? group.name + " [" + group.matchName + "]" : String(group));
       }
       return groups.join(" > ");
     }),
@@ -201,7 +276,7 @@ function describe(record: RecordSet): string {
     "isSeparationLeader = " + field(() => p.isSeparationLeader) +
       ", follower = " + field(() => p.isSeparationFollower) +
       ", dimensionsSeparated = " + field(() => p.isSeparationLeader ? p.dimensionsSeparated : "n/a"),
-    "Selected keys = " + record.indices.length,
+    "Selected keys = " + record.indices.length + " of " + record.total,
   ];
   for (let k = 0; k < record.indices.length; k++) {
     const i = record.indices[k];
@@ -217,12 +292,10 @@ function describe(record: RecordSet): string {
       ", auto = " + field(() => p.keyTemporalAutoBezier(i)) +
       ", continuous = " + field(() => p.keyTemporalContinuous(i)));
     if (field(() => p.isSpatial) === "true") {
-      lines.push("Tangents in/out = [" + field(() => p.keyInSpatialTangent(i).join(", ")) +
-        "] / [" + field(() => p.keyOutSpatialTangent(i).join(", ")) +
-        "], roving = " + field(() => p.keyRoving(i)));
+      lines.push("roving = " + field(() => p.keyRoving(i)));
     }
   }
-  return lines.join("\n");
+  return lines.concat(record.reads).join("\n");
 }
 
 // Keep host objects on the host. A ticket authorizes only this exact read.
@@ -246,23 +319,32 @@ function sameScope(a: Snapshot, b: Snapshot): boolean {
   return true;
 }
 interface Edit {
-  p: Property;
+  record: RecordSet;
   before: State;
   after: State;
 }
 function write(p: Property, s: State) {
   p.setInterpolationTypeAtKey(s.index, s.incoming, s.outgoing);
-  p.setTemporalEaseAtKey(s.index, [new KeyframeEase(s.left.speed, s.left.influence)],
-    [new KeyframeEase(s.right.speed, s.right.influence)]);
+  // AE's single-array form uses the one real side at a track boundary.
+  if (s.left && s.right) {
+    p.setTemporalEaseAtKey(s.index, [new KeyframeEase(s.left.speed, s.left.influence)],
+      [new KeyframeEase(s.right.speed, s.right.influence)]);
+  } else {
+    const only = (s.left || s.right)!;
+    p.setTemporalEaseAtKey(s.index, [new KeyframeEase(only.speed, only.influence)]);
+  }
 }
-function close(a: EaseSide, b: EaseSide) {
+function close(a: EaseSide | null, b: EaseSide | null) {
+  if (!a || !b) return a === b;
   return Math.abs(a.speed - b.speed) <= 0.00001 * Math.max(1, Math.abs(b.speed)) &&
     Math.abs(a.influence - b.influence) <= 0.0001;
 }
-function verify(p: Property, s: State) {
-  const actual = state(p, s.index);
-  check(actual.incoming === s.incoming && actual.outgoing === s.outgoing &&
-    close(actual.left, s.left) && close(actual.right, s.right), "Temporal readback mismatch");
+function matches(actual: State, s: State) {
+  return actual.incoming === s.incoming && actual.outgoing === s.outgoing &&
+    close(actual.left, s.left) && close(actual.right, s.right);
+}
+function verify(record: RecordSet, s: State) {
+  check(matches(state(record, s.index), s), "Temporal readback mismatch at K" + s.index);
 }
 
 export function applyEasing(curve: Bezier, mode: Mode, ticket: number): ApplyEasingResult {
@@ -275,7 +357,19 @@ export function applyEasing(curve: Bezier, mode: Mode, ticket: number): ApplyEas
   let current: Snapshot;
   try {
     current = capture();
-    if (!sameScope(previous, current)) return changed;
+    if (!sameScope(previous, current)) {
+      for (let i = 0; i < current.records.length; i++) {
+        if (current.records[i].failed) return { applied: 0, message: current.targets[i].refusal };
+      }
+      return changed;
+    }
+    for (let i = 0; i < current.records.length; i++) {
+      const before = previous.records[i].states, now = current.records[i].states;
+      if (before.length !== now.length) return changed;
+      for (let k = 0; k < now.length; k++) {
+        if (!matches(now[k], before[k])) return changed;
+      }
+    }
     const plan = planEasing(current.targets, curve, mode);
     skipped = plan.skipped.length ? " Skipped " + plan.skipped.join(" / ") : "";
     if (!plan.segments) return { applied: 0, message: skipped || "Select consecutive keys." };
@@ -293,7 +387,7 @@ export function applyEasing(curve: Bezier, mode: Mode, ticket: number): ApplyEas
           left: i ? parts[i - 1].ease.in : before.left,
           right: i < parts.length ? parts[i].ease.out : before.right,
         };
-        edits.push({ p: record.property, before, after });
+        edits.push({ record, before, after });
       }
     }
   } catch (e) {
@@ -304,19 +398,19 @@ export function applyEasing(curve: Bezier, mode: Mode, ticket: number): ApplyEas
   try {
     while (attempted < edits.length) {
       const edit = edits[attempted++];
-      write(edit.p, edit.after);
+      write(edit.record.property, edit.after);
     }
-    for (let i = 0; i < edits.length; i++) verify(edits[i].p, edits[i].after);
+    for (let i = 0; i < edits.length; i++) verify(edits[i].record, edits[i].after);
     check(sameScope(current, capture()), "Key data changed");
     return { applied: edits.length, message: "Applied to " + edits.length + " keyframes." + skipped };
   } catch (error) {
     let restored = true;
     for (let i = attempted - 1; i >= 0; i--) {
-      try { write(edits[i].p, edits[i].before); }
+      try { write(edits[i].record.property, edits[i].before); }
       catch (e) { restored = false; }
     }
     try {
-      for (let i = 0; i < attempted; i++) verify(edits[i].p, edits[i].before);
+      for (let i = 0; i < attempted; i++) verify(edits[i].record, edits[i].before);
       if (!sameScope(current, capture())) restored = false;
     } catch (e) { restored = false; }
     return { applied: 0, message: (restored ? "Restored temporal settings. " : "Possible partial edit. Use Undo. ") + String(error) };
