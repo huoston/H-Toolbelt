@@ -84,13 +84,17 @@ Requires [Node.js](https://nodejs.org/) 20 LTS (or newer) and
 
 ```bash
 yarn install       # install dependencies
-yarn build         # release build (minified), symlinked into the CEP extensions folder
+yarn build         # minified release build in dist/cep
 yarn build:debug   # unminified build with sourcemaps, for development
 yarn zxp           # build and package a signed .zxp into dist/zxp/
 yarn dev           # run the panel with hot-module reload for development
 ```
 
-Builds clear `dist/` and manage the local CEP link. Close After Effects first.
+Builds clear `dist/` and leave the CEP link alone. Close After Effects before
+rebuilding a linked checkout, since the panel reads the output directly.
+To install a verified development build, check the local extension entry first.
+Run `yarn symlink` from the permanent checkout only if the entry is absent.
+The plugin can replace a link to another checkout.
 The distribution check verifies the panel, styles, host and manifest resources.
 The two CEP icons are checked in. To regenerate them from the Motion SVG on
 Windows, run `./scripts/render-icons.ps1` in PowerShell at the project root.

@@ -3,7 +3,9 @@ import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte"; 
 import {sveltePreprocess} from "svelte-preprocess"; 
 
-import { cep, CepOptions, runAction } from "vite-cep-plugin";
+import { cep, type CepOptions, runAction } from "vite-cep-plugin";
+import { manifestTemplate } from "vite-cep-plugin/lib/templates/manifest-template.js";
+import { debugTemplate } from "vite-cep-plugin/lib/templates/debug-template.js";
 import cepConfig from "./cep.config";
 import path from "path";
 import { extendscriptConfig } from "./vite.es.config";
@@ -51,14 +53,35 @@ const config: CepOptions = {
   packages: cepConfig.installModules || [],
 };
 
-if (action) runAction(config, action);
-
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [
     svelte({ preprocess: sveltePreprocess({ typescript: true }) }), 
-    // svelte(), 
-    cep(config),
+    {
+      ...cep(config),
+      config(_, { command }) {
+        if (command === "serve" && action) runAction(config, action);
+      },
+      // In 2.2.3 the original hook always replaces a mismatched CEP link.
+      generateBundle() {
+        const panels = cepConfig.panels.map((panel) => ({
+          ...cepConfig,
+          ...panel,
+          id: panel.id || `${cepConfig.id}.${panel.name}`,
+        }));
+        const extension = { ...cepConfig, panels };
+        this.emitFile({
+          type: "asset",
+          fileName: "CSXS/manifest.xml",
+          source: manifestTemplate(extension),
+        });
+        this.emitFile({
+          type: "asset",
+          fileName: ".debug",
+          source: debugTemplate(extension).trim(),
+        });
+      },
+    },
   ],
   resolve: {
     alias: [{ find: "@esTypes", replacement: path.resolve(__dirname, "src") }],
