@@ -62,18 +62,22 @@ function absence(value: unknown): string {
 
 // Capture the original result. A second host call could hide a transient failure.
 function nativeRead<T, U>(record: RecordSet, label: string, reason: string,
-    call: () => T, decode: (value: T) => U, unused = false): U | null {
+    call: () => T, decode: (value: T) => U, unused = false, trace = true): U | null {
   const prefix = "readKeys · " + label + " · ";
   let stage = "call";
   let problem: string;
+  let shape = "";
   try {
     const value = call();
     stage = "return read";
     const missing = absence(value);
     if (!missing) {
+      shape = value instanceof Array ? "array[" + value.length + "]" : typeof value;
       const result = decode(value);
-      const detail = typeof result === "object" && result !== null ? JSON.stringify(result) : String(result);
-      record.reads.push(prefix + detail);
+      if (trace) {
+        const detail = typeof result === "object" && result !== null ? JSON.stringify(result) : String(result);
+        record.reads.push(prefix + "returned " + shape + " " + detail);
+      }
       return result;
     }
     if (unused) {
@@ -84,6 +88,7 @@ function nativeRead<T, U>(record: RecordSet, label: string, reason: string,
   } catch (error) {
     const message = String(error).replace(/^Error:\s*/, "");
     problem = stage === "return read" && /^unexpected /.test(message) ? message : stage + " threw " + String(error);
+    if (shape) problem += " (returned " + shape + ")";
   }
   record.failed = true;
   record.reads.push(prefix + problem);
@@ -119,21 +124,34 @@ function ease(record: RecordSet, i: number, incoming: boolean) {
       const e = v[0];
       const missing = absence(e);
       check(!missing, "unexpected [0] " + missing);
-      const speed = e.speed, influence = e.influence;
+      const speed = e.speed;
       check(valid(speed), "unexpected speed " + typeof speed);
+      const influence = e.influence;
       check(valid(influence) && influence >= 0.1 && influence <= 100, "unexpected influence " + typeof influence);
       return { speed, influence };
     });
 }
 
+function flag(value: boolean) {
+  check(typeof value === "boolean", "unexpected flag");
+  return value;
+}
+
+function keyRead<T, U>(record: RecordSet, i: number, method: string, call: () => T, decode: (value: T) => U) {
+  const label = "K" + i + " · " + method + "(" + i + ")";
+  return nativeRead(record, label, "Cannot read " + label, call, decode, false, false)!;
+}
+
 function state(record: RecordSet, index: number): State {
   const p = record.property;
-  const incoming = p.keyInInterpolationType(index);
-  const outgoing = p.keyOutInterpolationType(index);
-  const known = (v: KeyframeInterpolationType) => v === KeyframeInterpolationType.BEZIER ||
-    v === KeyframeInterpolationType.LINEAR || v === KeyframeInterpolationType.HOLD;
-  check(known(incoming) && known(outgoing), "Invalid interpolation");
-  check(p.keyTemporalAutoBezier(index) === false && p.keyTemporalContinuous(index) === false,
+  const type = (v: KeyframeInterpolationType) => {
+    check(interpolation(v) !== "unknown", "unexpected interpolation");
+    return v;
+  };
+  const incoming = keyRead(record, index, "keyInInterpolationType", () => p.keyInInterpolationType(index), type);
+  const outgoing = keyRead(record, index, "keyOutInterpolationType", () => p.keyOutInterpolationType(index), type);
+  check(!keyRead(record, index, "keyTemporalAutoBezier", () => p.keyTemporalAutoBezier(index), flag) &&
+    !keyRead(record, index, "keyTemporalContinuous", () => p.keyTemporalContinuous(index), flag),
     "Separate linked or automatic temporal handles first");
   return { index, incoming, outgoing, left: ease(record, index, true),
     right: ease(record, index, false) };
@@ -164,14 +182,13 @@ function layerPosition(record: RecordSet): boolean {
   return true;
 }
 
-function copyValue(p: Property, i: number, spatial: boolean): Sample["value"] {
-  const value = p.keyValue(i) as unknown as number | number[];
+function copyValue(value: unknown, spatial: boolean): Sample["value"] {
   if (typeof value === "number" && !spatial && valid(value)) return value;
   if (spatial && value instanceof Array && valid(value[0]) && valid(value[1])) {
     if (value.length === 2) return [value[0], value[1]];
     if (value.length === 3 && valid(value[2])) return [value[0], value[1], value[2]];
   }
-  throw new Error(spatial ? "Position needs two or three finite components" : "Invalid scalar value");
+  throw new Error(spatial ? "unexpected Position components" : "unexpected scalar value");
 }
 function readKeys(record: RecordSet): Sample[] {
   const p = record.property;
@@ -181,14 +198,21 @@ function readKeys(record: RecordSet): Sample[] {
   const spatial = layerPosition(record);
   check(p.isInterpolationTypeValid(KeyframeInterpolationType.BEZIER), "Bezier unavailable");
   if (spatial) {
-    for (let j = 1; j <= record.total; j++) check(p.keyRoving(j) === false, "Roving keys");
+    for (let j = 1; j <= record.total; j++) {
+      check(!keyRead(record, j, "keyRoving", () => p.keyRoving(j), flag), "Roving keys");
+    }
   }
   for (let k = 0; k < record.indices.length; k++) {
     const i = record.indices[k];
-    const time = p.keyTime(i);
-    check(valid(i) && i >= 1 && i <= record.total && Math.floor(i) === i &&
-      valid(time) && (!k || (i > keys[k - 1].index && time > keys[k - 1].time)), "Invalid key order");
-    const value = copyValue(p, i, spatial);
+    check(valid(i) && i >= 1 && i <= record.total && Math.floor(i) === i, "Invalid key index");
+    const time = keyRead(record, i, "keyTime",
+      () => p.keyTime(i), t => {
+        check(valid(t), "unexpected key time");
+        return t;
+      });
+    check(!k || (i > keys[k - 1].index && time > keys[k - 1].time), "Invalid key order");
+    const value = keyRead(record, i, "keyValue",
+      () => p.keyValue(i), v => copyValue(v, spatial));
     const curvedIn = spatial && tangent(record, i, true);
     const curvedOut = spatial && tangent(record, i, false);
     const s = state(record, i);
@@ -325,7 +349,7 @@ interface Edit {
 }
 function write(p: Property, s: State) {
   p.setInterpolationTypeAtKey(s.index, s.incoming, s.outgoing);
-  // AE's single-array form uses the one real side at a track boundary.
+  // Omitting outTemporalEase mirrors the supplied ease. Only a missing physical end allows this.
   if (s.left && s.right) {
     p.setTemporalEaseAtKey(s.index, [new KeyframeEase(s.left.speed, s.left.influence)],
       [new KeyframeEase(s.right.speed, s.right.influence)]);

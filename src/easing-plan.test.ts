@@ -170,6 +170,21 @@ it.each([[3,1],[3,2],[2,1]])("edits only the selected sides of %i Position keys 
   expect(host.endUndoGroup).toHaveBeenCalledTimes(1);
 });
 
+it("accepts unused K1 input without mirroring over K2 output or writing K3", () => {
+  const p = position();
+  fixture(p);
+  const before = structuredClone(p.states);
+  p.keyInTemporalEase = i => i === 1 ? [] : [p.states[i-1].left];
+  p.keyInSpatialTangent = i => i === 1 ? [] : [0,0];
+  const read = inspectEasing();
+  expect(read.diagnostics[0]).toContain("K1 in · keyInTemporalEase(1) · empty array (unused)");
+  expect(planEasing(read.targets, quad, "each")).toMatchObject({ keys: 2, groups: 1, segments: 1 });
+  expect(applyEasing(quad, "each", read.ticket).applied).toBe(2);
+  expect(p.setTemporalEaseAtKey.mock.calls.map(args => args[0])).toEqual([1,2]);
+  expect(p.states[1].right).toEqual(before[1].right);
+  expect(p.states[2]).toEqual(before[2]);
+});
+
 it("does not bridge a gap in Position", () => {
   const p = position(), host = fixture(p);
   p.selectedKeys = [1,3];
@@ -180,7 +195,17 @@ it("does not bridge a gap in Position", () => {
 });
 
 it.each([
+  ["keyValue", () => null, "returned null"],
+  ["keyTime", () => NaN, "unexpected key time"],
+  ["keyInInterpolationType", () => undefined, "returned undefined"],
+  ["keyOutInterpolationType", () => 42, "unexpected interpolation"],
+  ["keyTemporalContinuous", () => null, "returned null"],
+  ["keyTemporalAutoBezier", () => { throw new Error("auto"); }, "call threw"],
+  ["keyRoving", () => 0, "unexpected flag"],
   ["propertyGroup", () => undefined, "undefined"],
+  ["propertyGroup", () => ({ get matchName() { throw new Error("name"); } }), "return read threw"],
+  ["keyOutTemporalEase", () => [new Ease(5, 30), new Ease(6, 40)], "returned array[2]"],
+  ["keyOutTemporalEase", () => [{ speed: 1, get influence() { throw new Error("influence"); } }], "return read threw"],
   ["propertyGroup", () => null, "null"],
   ["propertyGroup", () => ({}), "matchName"],
   ["propertyGroup", () => { throw new Error("group"); }, "call threw"],
@@ -199,7 +224,7 @@ it.each([
   ["keyOutTemporalEase", () => { throw new Error("ease"); }, "call threw"],
 ] as const)("blocks unsafe %s reads (%s, %s)", (method, fail, detail) => {
   const p = position(), host = fixture(p);
-  const original = p[method];
+  const original = p[method].bind(p);
   const index = method === "propertyGroup" ? 1 : 2;
   Object.assign(p, { [method]: (i: number) => i === index ? fail() : original(i) });
   const read = inspectEasing();
