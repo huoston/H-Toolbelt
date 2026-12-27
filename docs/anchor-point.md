@@ -1,7 +1,5 @@
 # Anchor Point
 
-<img src="assets/screenshots/transform-tab.png" width="420" alt="The Transform tab, with the Anchor Point grid on the left and the Align to toggle, align buttons and distribute buttons on the right">
-
 ## What it does
 
 Moves a layer's anchor point to one of nine positions on its bounding box —
@@ -28,9 +26,7 @@ one tool now.
    layer).
 2. Park the playhead on a frame where the layer looks right. Text and animated
    layers are measured at the current frame.
-3. Click one of the nine cells in the 3×3 grid.
-
-It applies immediately — there is no separate Apply button.
+3. Select one of the nine cells. Check the pivot diagram and press **Move anchor**.
 
 To retarget a **shape group** instead of the whole layer, select the group (for
 example `Rectangle 1`) inside a shape layer before clicking. If any shape group

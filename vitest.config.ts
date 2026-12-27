@@ -1,9 +1,7 @@
 /**
  * Vitest configuration for H-Toolbelt.
  *
- * Kept separate from `vite.config.ts` on purpose: the main Vite config loads the
- * `vite-cep-plugin` and runs CEP build side effects (manifest, symlink) at import
- * time. Tests only exercise pure engine code, so they use this minimal config.
+ * Keep the ExtendScript build and CEP packaging out of unit tests.
  *
  * Author: Dr. Huoston Rodrigues
  * Website: https://huoston.art/
@@ -20,6 +18,9 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["src/**/*.{test,spec}.ts"],
+    // Vitest 2 forks write transformed modules to TEMP. On Windows Drive
+    // mounts that transport can fail with EINVAL. Threads use message passing.
+    pool: process.platform === "win32" ? "threads" : "forks",
     environment: "node",
   },
 });

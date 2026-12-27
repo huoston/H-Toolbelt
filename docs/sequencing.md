@@ -11,7 +11,7 @@ is trimmed.
 
 1. Select **two or more layers**.
 2. Set **Offset** (in frames) and choose an **Order**.
-3. Press **Apply**.
+3. Press **Sequence layers**.
 
 ## Options
 

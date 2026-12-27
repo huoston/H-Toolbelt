@@ -26,6 +26,8 @@ cert*
 *.local
 
 # Logs and caches
+/LOCAL_DIAGNOSTICS/
+/INSPIRATIONS.txt
 yarn-error.log
 npm-debug.log*
 .cache/

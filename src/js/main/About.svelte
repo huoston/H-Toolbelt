@@ -37,13 +37,6 @@
     open = false;
   };
 
-  const onKeydown = (event: KeyboardEvent): void => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      close();
-    }
-  };
-
   const openUrl = (url: string): void => {
     try {
       openLinkInBrowser(url);
@@ -53,23 +46,45 @@
     }
   };
 
-  /** Focus the dialog when it opens, so Escape reaches it immediately. */
-  const focusOnOpen = (node: HTMLElement) => {
-    node.focus();
-    return {};
+  // Native modal isolation is available in Chromium 88. Explicit wrapping
+  // keeps Tab inside the panel even at the embedded browser's boundaries.
+  const focusOnOpen = (node: HTMLDialogElement) => {
+    const opener = document.querySelector<HTMLElement>(".htb-help");
+    const controls = node.querySelectorAll("button");
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      } else if (event.key === "Tab") {
+        const edge = event.shiftKey ? first : last;
+        if (document.activeElement === edge || !node.contains(document.activeElement)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
+      }
+    };
+    node.showModal();
+    first.focus();
+    document.addEventListener("keydown", keydown, true);
+    return {
+      destroy() {
+        document.removeEventListener("keydown", keydown, true);
+        node.close();
+        const fallback = document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+        (opener?.isConnected ? opener : fallback)?.focus();
+      },
+    };
   };
 </script>
 
-<svelte:window on:keydown={onKeydown} />
-
 {#if open}
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div
+  <dialog
     class="htb-about"
-    role="dialog"
-    aria-modal="true"
     aria-label="About H-Toolbelt"
-    tabindex="-1"
+    oncancel={(event) => { event.preventDefault(); close(); }}
     use:focusOnOpen
   >
     <div class="htb-about-card">
@@ -113,25 +128,23 @@
         Free and open source under GPL-3.0-or-later.
       </p>
     </div>
-  </div>
+  </dialog>
 {/if}
 
 <style lang="scss">
-  // Covers the panel rather than the tools' own boxes, so nothing behind it can
-  // be clicked while it is up. The tool panels themselves stay mounted.
   .htb-about {
-    position: fixed;
-    inset: 0;
-    z-index: 20;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-    background-color: rgba(0, 0, 0, 0.55);
+    width: 260px;
+    max-width: calc(100% - 32px);
+    max-height: calc(100% - 32px);
+    margin: auto;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
   }
 
-  .htb-about:focus {
-    outline: none;
+  .htb-about::backdrop {
+    background: rgba(0, 0, 0, 0.55);
   }
 
   .htb-about-card {

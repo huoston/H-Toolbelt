@@ -182,6 +182,22 @@ const note = (label, reason) => {
 };
 
 walk.simple(ast, {
+  // ExtendScript can terminate a regex literal at an unescaped slash even
+  // inside a character class. Acorn accepts this syntax, including in ES3 mode.
+  Literal(node) {
+    if (!node.regex) return;
+    const pattern = node.regex.pattern;
+    for (let i = 0; i < pattern.length; i++) {
+      if (pattern.charAt(i) === "\\") {
+        i++;
+      } else if (pattern.charAt(i) === "/") {
+        flag(node, "unescaped / in regex literal",
+          "Escape the slash explicitly or use String methods for ExtendScript.");
+        break;
+      }
+    }
+  },
+
   // --- Syntax Babel should have downleveled --------------------------------
   ArrowFunctionExpression(node) {
     flag(node, "arrow function");

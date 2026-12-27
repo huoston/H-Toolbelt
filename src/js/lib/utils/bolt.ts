@@ -1,6 +1,6 @@
 import CSInterface, { CSEvent } from "../cep/csinterface";
 import Vulcan, { VulcanMessage } from "../cep/vulcan";
-import { ns } from "../../../shared/shared";
+import { buildId, ns } from "../../../shared/shared";
 import { fs } from "../cep/node";
 
 export const csi = new CSInterface();
@@ -68,29 +68,33 @@ type ReturnType<F extends Function> = F extends (...args: infer A) => infer B
  *
  */
 
-export const evalTS = <
+let hostReady = Promise.resolve("not loaded");
+let loadedBuild = "not loaded";
+export function buildInfo() {
+  return `UI ${buildId} · Host ${loadedBuild}`;
+}
+
+export const evalTS = async <
   Key extends string & keyof Scripts,
   Func extends Function & Scripts[Key]
 >(
   functionName: Key,
   ...args: ArgTypes<Func>
 ): Promise<ReturnType<Func>> => {
+  if (await hostReady !== buildId) throw new Error(buildInfo() + ". Reload H-Toolbelt.");
   return new Promise(function (resolve, reject) {
-    const formattedArgs = args
-      .map((arg) => {
-        console.log(JSON.stringify(arg));
-        return `${JSON.stringify(arg)}`;
-      })
-      .join(",");
+    const formattedArgs = args.map(arg => JSON.stringify(arg)).join(",");
     csi.evalScript(
-      `try{
-          var host = typeof $ !== 'undefined' ? $ : window;
-          var res = host["${ns}"].${functionName}(${formattedArgs});
-          JSON.stringify(res);
+      `(function () { try {
+          var api = $["${ns}"];
+          if (!api || !api.hostBuild || api.hostBuild() !== "${buildId}")
+            throw new Error("Host changed. Reload H-Toolbelt.");
+          return JSON.stringify(api.${functionName}(${formattedArgs}));
         }catch(e){
-          e.fileName = new File(e.fileName).fsName;
-          JSON.stringify(e);
-        }`,
+          var message = "Host call failed.";
+          try { message = String(e); } catch (_) {}
+          return JSON.stringify({name:"Error", message:message});
+        } }())`,
       (res: string) => {
         try {
           //@ts-ignore
@@ -111,17 +115,6 @@ export const evalTS = <
       }
     );
   });
-};
-
-export const evalFile = (file: string) => {
-  return evalES(
-    "typeof $ !== 'undefined' ? $.evalFile(\"" +
-      file +
-      '") : fl.runScript(FLfile.platformPathToURI("' +
-      file +
-      '"));',
-    true
-  );
 };
 
 /**
@@ -206,13 +199,18 @@ export const initBolt = (log = true) => {
     const extRoot = csi.getSystemPath("extension");
     const jsxSrc = `${extRoot}/jsx/index.js`;
     const jsxBinSrc = `${extRoot}/jsx/index.jsxbin`;
-    if (fs.existsSync(jsxSrc)) {
-      if (log) console.log(jsxSrc);
-      evalFile(jsxSrc);
-    } else if (fs.existsSync(jsxBinSrc)) {
-      if (log) console.log(jsxBinSrc);
-      evalFile(jsxBinSrc);
-    }
+    const file = fs.existsSync(jsxSrc) ? jsxSrc : jsxBinSrc;
+    if (log) console.log(file);
+    hostReady = new Promise<string>(resolve => {
+      csi.evalScript(`(function () {
+        try {
+          $["${ns}"] = null;
+          $.evalFile(${JSON.stringify(posix(file))});
+          var api = $["${ns}"];
+          return api && api.hostBuild ? api.hostBuild() : "not initialized";
+        } catch (_) { return "load failed"; }
+      }())`, resolve);
+    }).then(id => loadedBuild = id, () => loadedBuild = "load failed");
     initializeCEP();
   }
 };

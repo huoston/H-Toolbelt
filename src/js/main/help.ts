@@ -40,13 +40,13 @@ export const HELP: {
       "Shapes the timing between keyframes with a curve, using After Effects' own keyframe easing — no expressions.",
     steps: [
       "In the timeline, select two or more keyframes on an animated property.",
-      "Click a card to load its curve. Drag the two handles to fine-tune it.",
-      "Click Apply.",
+      "Refresh and review the target. Each segment uses adjacent pairs. Pass through adapts internal curves for runs of at least three keys.",
+      "Choose a family and direction. Drag a handle or focus it and use arrow keys (0.01, or 0.1 with Shift).",
+      "Review Curve or Sequence, then click Apply easing.",
     ],
     notes: [
-      "Clicking a card only loads the curve. Nothing changes until you click Apply.",
-      "Timing only: a motion path keeps its shape; only the speed along it changes.",
-      "Every dimension gets the same ease, as with Easy Ease.",
+      "Use scalar values or linear 2D Position. Pass through stops at sharp turns, pauses and reversals.",
+      "HOLD boundaries, expressions, roving and linked temporal handles can prevent application.",
       "Overshoots (bounce, elastic) cannot be keyframe curves — see Dynamics.",
     ],
   },
@@ -57,7 +57,7 @@ export const HELP: {
     steps: [
       "In the timeline, select an animated property by its name (for example Position), with two or more keyframes.",
       "Make sure the keyframes are reached at speed: Linear, or an In curve from Easings.",
-      "Click a card. It applies immediately. Soft, Medium and Hard set the strength.",
+      "Choose Bounce or Elastic and Soft, Medium or Hard. Click Apply dynamics.",
     ],
     notes: [
       "If every keyframe is reached with an eased arrival (Easy Ease, any Out or In-Out curve), there is no speed left to bounce with and the property is skipped with a message. If only some are, it applies and says how many arrivals will not bounce. Very short segments (for Easy Ease, under about 9 frames) still keep a little speed, so they bounce weakly instead of being skipped.",
@@ -72,7 +72,7 @@ export const HELP: {
     steps: [
       "Select two or more layers.",
       "Set Offset: the number of frames between one layer and the next.",
-      "Choose an Order, then click Apply.",
+      "Choose an order, then click Sequence layers.",
     ],
     notes: [
       "Layers slide whole: their keyframes move with them and nothing is trimmed.",
@@ -121,7 +121,7 @@ export const HELP: {
     steps: [
       "Select one or more layers, or shape groups inside shape layers (one group per layer).",
       "Park the playhead on a frame where the layer looks right. Text and animated layers are measured at the current frame.",
-      "Click one of the nine points.",
+      "Choose one of the nine points and click Move anchor.",
     ],
     notes: [
       "Animated layers keep their motion path; rotation and scale then pivot around the new anchor.",
@@ -136,7 +136,7 @@ export const HELP: {
     steps: [
       "Select the layers.",
       "Choose Align to: Comp (the frame) or Selection (the area covered by the selected layers).",
-      "Click an align button, or Distribute horizontally or vertically.",
+      "Choose an operation, then click Align layers or Distribute layers.",
     ],
     notes: [
       "Distribute needs two or more layers against the Comp, three or more against the Selection.",

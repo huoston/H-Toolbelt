@@ -19,8 +19,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 
 const isNonEmptyFile = (path) => {
   try {
@@ -48,7 +48,24 @@ const requiredFiles = [
   "dist/cep/jsx/index.js",
 ];
 
-const requiredGlobs = [{ dir: "dist/cep/assets", ext: ".cjs" }];
+// CEP resource paths are relative to the extension root, not CSXS.
+const manifest = requiredFiles[0];
+if (isNonEmptyFile(manifest)) {
+  const xml = readFileSync(manifest, "utf8");
+  const root = resolve("dist/cep");
+  const resources = /<(MainPath|ScriptPath|Icon)\b[^>]*>([^<]*)<\/\1>/gi;
+  for (const [, tag, raw] of xml.matchAll(resources)) {
+    const path = raw.trim().replaceAll("&amp;", "&");
+    if (/^https?:\/\//i.test(path)) continue;
+    const file = resolve(root, path);
+    if (!file.startsWith(root + sep)) throw new Error(`Invalid ${tag} path: ${path}`);
+    if (!requiredFiles.includes(file)) requiredFiles.push(file);
+  }
+}
+const requiredGlobs = [
+  { dir: "dist/cep/assets", ext: ".cjs" },
+  { dir: "dist/cep/assets", ext: ".css" },
+];
 if (process.argv.includes("--zxp")) {
   requiredGlobs.push({ dir: "dist/zxp", ext: ".zxp" });
 }

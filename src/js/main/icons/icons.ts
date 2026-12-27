@@ -42,6 +42,9 @@ export interface IconShape {
 }
 
 export type IconName =
+  | "pulse"
+  | "repeat"
+  | "stagger"
   | "align-left"
   | "align-hcenter"
   | "align-right"
@@ -61,6 +64,9 @@ export type IconName =
 export const ICON_VIEWBOX = "0 0 16 16";
 
 export const ICONS: Record<IconName, IconShape[]> = {
+  pulse: [{ d: "M1 8H4L6 2L9 14L11 8H15" }],
+  repeat: [{ d: "M2 7V4H14L11 1M14 9V12H2L5 15" }],
+  stagger: [{ d: "M1 4H8M4 8H11M7 12H14" }],
   // Align: a rule on the edge being aligned to, plus two bars meeting it. The
   // bars are deliberately different lengths so the icon shows alignment rather
   // than a pair of equal blocks that would read as "distribute".

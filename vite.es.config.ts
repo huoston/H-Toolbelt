@@ -5,6 +5,7 @@ import babel from "@rollup/plugin-babel";
 import { jsxInclude, jsxBin, jsxPonyfill } from "vite-cep-plugin";
 import { CEP_Config } from "vite-cep-plugin";
 import json from "@rollup/plugin-json";
+import replace from "@rollup/plugin-replace";
 import path from "path";
 
 const GLOBAL_THIS = "thisObj";
@@ -16,6 +17,7 @@ export const extendscriptConfig = (
   extensions: string[],
   isProduction: boolean,
   isPackage: boolean,
+  buildId: string,
 ) => {
   console.log(outPath);
   const config: RollupOptions = {
@@ -43,6 +45,7 @@ export const extendscriptConfig = (
           "@babel/plugin-proposal-class-properties",
         ],
       }),
+      replace({ preventAssignment: true, __HTB_BUILD__: JSON.stringify(buildId) }),
       jsxPonyfill(),
       jsxInclude({
         iife: true,

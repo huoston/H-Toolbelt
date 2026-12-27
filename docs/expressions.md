@@ -2,8 +2,8 @@
 
 ## What it does
 
-Writes a bounce or elastic expression onto the properties you have selected, in
-one click, from the **Dynamics** section of the Motion tab. Both effects measure the
+Writes a bounce or elastic expression onto the properties you have selected
+from the **Dynamics** section of the Motion tab. Both effects measure the
 property's velocity going into each keyframe and add a decaying oscillation scaled
 by it, so the overshoot inherits the speed of your animation instead of being a
 fixed nudge. **Clear** removes
@@ -18,15 +18,13 @@ are added to your layer.
    name, e.g. `Position`, not the layer).
 2. Make sure the keyframes are reached at speed: Linear, or an In curve from
    [Easings](./easings.md).
-3. Click one of the six cards. It applies immediately.
+3. Choose the effect and intensity. Confirm with **Apply dynamics**.
 
 To remove expressions, select the properties and click **Clear**.
 
 ## Options
 
-Six cards, three intensities of each effect. Each card draws its own curve over a
-dashed line at the rest value, and hovering it shows what the motion does.
-Clicking is the action, so no card stays highlighted.
+The diagram illustrates the selected response. Browsing the six settings leaves AE unchanged.
 
 | Preset         | Kind    | Amplitude | Frequency | Decay |
 | -------------- | ------- | --------- | --------- | ----- |
@@ -68,10 +66,6 @@ When only some of a property's arrivals are eased, it still gets the effect and 
 message ends with a warning such as `partial: Scale (1 of 3 arrivals eased)`:
 those keyframes will not overshoot.
 
-A property with every arrival eased is refused in the panel like this:
-
-<img src="assets/screenshots/dynamics-refusal.png" width="420" alt="The Dynamics section with a red message under the cards: Skipped 1: Arrival is eased, needs Linear or an In curve into the keyframe (Position)">
-
 Very short segments (for Easy Ease, under about 9 frames) still keep a little speed,
 so they bounce weakly instead of being skipped.
 
@@ -100,9 +94,9 @@ For **Clear**:
 - **The effect starts after the last keyframe reached.** Before the first
   keyframe the expression falls through to the property's plain value, so the
   property behaves normally until the animation actually starts.
-- **Clicking another card does not update already-applied expressions.** The
+- **Choosing another preset does not update already-applied expressions.** The
   values are baked into the text at the moment you click, and a property that
-  already has an expression is refused. To retune, Clear and apply another card —
+  already has an expression is refused. To retune, Clear and apply another preset —
   or edit the `amp` / `freq` / `decay` variables directly at the top
   of the expression, which is plain readable code.
 - **In development.** Using Dynamics and Loops on the same property:

@@ -53,6 +53,7 @@ const getAppNameSafely = (): ApplicationName | "unknown" => {
   return "unknown";
 };
 
+host[ns] = null;
 switch (getAppNameSafely()) {
   case "aftereffects":
   case "aftereffectsbeta":

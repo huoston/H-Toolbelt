@@ -1,7 +1,7 @@
 <!--
   H-Toolbelt — cubic-bezier curve editor.
 
-  A square SVG editor for a unit cubic-bezier timing curve with fixed endpoints
+  A responsive SVG editor for a unit cubic-bezier timing curve with fixed endpoints
   at (0,0) and (1,1). Two draggable handles (P1, P2) set the control points; the
   values are clamped to x,y in [0,1] (a monotonic, influence/velocity-valid
   curve — overshoot/elastic belongs to the later Expression Effects tool).
@@ -26,7 +26,8 @@
 
   // Geometry, in SVG user units. PAD keeps handles fully visible at the extremes
   // (x/y = 0 or 1) and gives the editor its inset framing.
-  const SIZE = 220;
+  const SIZE = 320;
+  const HEIGHT = 176;
   const PAD = 16;
   const INNER = SIZE - 2 * PAD;
   const HANDLE_R = 6;
@@ -45,11 +46,11 @@
 
   // Unit (0..1, y up) -> SVG pixel (y down).
   const ux = (x: number): number => PAD + x * INNER;
-  const uy = (y: number): number => PAD + (1 - y) * INNER;
+  const uy = (y: number): number => PAD + (1 - y) * (HEIGHT - 2 * PAD);
 
   // Fixed endpoints: (0,0) bottom-left, (1,1) top-right.
   const startX = PAD;
-  const startY = SIZE - PAD;
+  const startY = HEIGHT - PAD;
   const endX = SIZE - PAD;
   const endY = PAD;
 
@@ -67,10 +68,10 @@
   const toUnit = (evt: PointerEvent): { x: number; y: number } => {
     const rect = svgEl!.getBoundingClientRect();
     const svgX = ((evt.clientX - rect.left) / rect.width) * SIZE;
-    const svgY = ((evt.clientY - rect.top) / rect.height) * SIZE;
+    const svgY = ((evt.clientY - rect.top) / rect.height) * HEIGHT;
     return {
       x: clamp01((svgX - PAD) / INNER),
-      y: clamp01(1 - (svgY - PAD) / INNER),
+      y: clamp01(1 - (svgY - PAD) / (HEIGHT - 2 * PAD)),
     };
   };
 
@@ -105,17 +106,36 @@
     dragging = null;
   };
 
+  // Expose the last adjusted axis as the range, and both coordinates as
+  // its text value. Home and End operate on that same axis.
+  let axes = $state([0, 0]);
+  const adjust = (point: 0 | 1, event: KeyboardEvent) => {
+    const key = event.key;
+    if (!["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", "Home", "End"].includes(key)) return;
+    event.preventDefault();
+    if (dragging !== null) return;
+    if (key === "ArrowLeft" || key === "ArrowRight") axes[point] = 0;
+    if (key === "ArrowDown" || key === "ArrowUp") axes[point] = 1;
+    const index = point * 2 + axes[point];
+    const sign = key === "ArrowRight" || key === "ArrowUp" ? 1 : -1;
+    const next: Bezier = [...bezier];
+    next[index] = key === "Home" ? 0 : key === "End" ? 1 :
+      clamp01(next[index] + sign * (event.shiftKey ? 0.1 : 0.01));
+    bezier = next;
+  };
+
   const fmt = (n: number): string => n.toFixed(3);
 </script>
 
 <div class="htb-curve">
+  <span id="curve-keys" hidden>Use Left and Right for X, Up and Down for Y. Step 0.01, or 0.1 with Shift. Home and End set the active axis to 0 and 1.</span>
   <svg
     bind:this={svgEl}
     class="htb-curve-svg"
-    viewBox="0 0 {SIZE} {SIZE}"
+    viewBox="0 0 {SIZE} {HEIGHT}"
     width={SIZE}
-    height={SIZE}
-    role="application"
+    height={HEIGHT}
+    role="group"
     aria-label="Cubic-bezier curve editor"
   >
     <!-- Editor frame. -->
@@ -124,7 +144,7 @@
       x={PAD}
       y={PAD}
       width={INNER}
-      height={INNER}
+      height={HEIGHT - 2 * PAD}
     />
     <!-- Linear reference (identity ease) from start to end. -->
     <line
@@ -148,11 +168,18 @@
       r={HANDLE_R}
       role="slider"
       tabindex="0"
-      aria-label="Control point 1"
-      aria-valuetext="x1 {fmt(bezier[0])}, y1 {fmt(bezier[1])}"
+      aria-label="Control point 1, {axes[0] ? 'Y' : 'X'} axis"
+      aria-orientation={axes[0] ? "vertical" : "horizontal"}
+      aria-valuemin="0"
+      aria-valuemax="1"
+      aria-valuenow={bezier[axes[0]]}
+      aria-valuetext="X {fmt(bezier[0])}, Y {fmt(bezier[1])}"
+      aria-describedby="curve-keys"
+      onkeydown={(event) => adjust(0, event)}
       onpointerdown={(e) => onPointerDown(0, e)}
       onpointermove={onPointerMove}
       onpointerup={onPointerUp}
+      onpointercancel={onPointerUp}
     />
     <circle
       class="htb-curve-handle"
@@ -162,35 +189,46 @@
       r={HANDLE_R}
       role="slider"
       tabindex="0"
-      aria-label="Control point 2"
-      aria-valuetext="x2 {fmt(bezier[2])}, y2 {fmt(bezier[3])}"
+      aria-label="Control point 2, {axes[1] ? 'Y' : 'X'} axis"
+      aria-orientation={axes[1] ? "vertical" : "horizontal"}
+      aria-valuemin="0"
+      aria-valuemax="1"
+      aria-valuenow={bezier[2 + axes[1]]}
+      aria-valuetext="X {fmt(bezier[2])}, Y {fmt(bezier[3])}"
+      aria-describedby="curve-keys"
+      onkeydown={(event) => adjust(1, event)}
       onpointerdown={(e) => onPointerDown(1, e)}
       onpointermove={onPointerMove}
       onpointerup={onPointerUp}
+      onpointercancel={onPointerUp}
     />
   </svg>
 
-  <div class="htb-curve-readout" aria-live="off">
+  <details>
+    <summary>Control points</summary>
+    <div class="htb-curve-readout" aria-live="off">
     <span>x1 <b>{fmt(bezier[0])}</b></span>
     <span>y1 <b>{fmt(bezier[1])}</b></span>
     <span>x2 <b>{fmt(bezier[2])}</b></span>
     <span>y2 <b>{fmt(bezier[3])}</b></span>
-  </div>
+    </div>
+  </details>
 </div>
 
 <style lang="scss">
   .htb-curve {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
+    details { width: 100%; }
   }
 
   .htb-curve-svg {
-    max-width: 100%;
+    width: min(100%, clamp(218px, 47vh, 420px));
     height: auto;
     touch-action: none;
     background-color: var(--htb-surface, #2a2a2a);
-    border: 1px solid var(--htb-border, #3a3a3a);
+    border: none;
     border-radius: 4px;
   }
 
@@ -225,6 +263,11 @@
     stroke-width: 2;
     cursor: grab;
     touch-action: none;
+
+    &:focus-visible {
+      outline: 2px solid var(--htb-text);
+      outline-offset: 2px;
+    }
 
     &:hover,
     &.htb-dragging {

@@ -27,27 +27,26 @@ Per-tool usage details are in [docs/](./docs/README.md).
   platform is UXP, and CEP is expected to be retired eventually. Nothing breaks
   today, but a migration will be needed at some point; it is tracked on the
   roadmap under *considering*.
-- **Offline by design.** The panel never makes network requests. No telemetry, no
-  update checks, no license server.
+- **Offline panel.** This version has no telemetry sender, update check or
+  license server. The repository contains a separate telemetry contract and
+  Worker. Their presence does not establish deployment or data collection.
+- **Pending edits.** If After Effects has not replied after five seconds, the
+  tool stays busy. Check the project before repeating an edit with an unknown
+  outcome. A write error can require Undo even after attempted recovery.
 - **Undo.** Every tool wraps its work in a single undo group, so one `Ctrl+Z` /
   `Cmd+Z` reverses a whole operation regardless of how many layers it touched.
 
 ## Easings
 
-- **Temporal ease only.** Sets keyframe influence and speed; spatial tangents are
-  untouched, so a position keyframe's *path* does not change — only its timing
-  along that path.
-- **One ease across all dimensions.** Every dimension of a multidimensional
-  property gets the same influence and speed, as with After Effects' own Easy
-  Ease. Separate the dimensions if you need per-axis timing.
-- **Skips are silent.** This is the one tool without per-property refusal
-  messages. Properties that cannot vary over time, have fewer than two selected
-  keyframes, or hold non-numeric values (mask paths, text documents, colors) are
-  passed over without saying which; if nothing at all could be eased you get
-  `Select 2+ keyframes on an animated property first.` Bringing this in line with
-  the other tools is a known gap.
-- **Zero-length segments are skipped** — two keyframes at the same time have no
-  duration to distribute an ease over.
+- Scalar and combined 2D Position only. Position requires zero spatial
+  tangents on the affected sides. Nonzero handles are conservatively refused.
+- Each segment needs adjacent indices. Pass through requires three or more
+  in one run and can change the reference shape. Expect a stop at a corner,
+  pause or reversal. HOLD boundaries exclude the run.
+- Roving, linked or automatic temporal handles, expressions, invalid reads and
+  locked layers can exclude a property. Multiple runs have no combined graph.
+- A selection change requires review. Recovery is best effort. Verify native
+  temporal readback and one-step Undo in AE.
 
 ## Anchor Point
 
@@ -134,9 +133,8 @@ Behavior worth knowing:
 - **Numeric properties only** — 1D, 2D and 3D values. Colors, masks, shape paths
   and text documents are refused.
 - **Parameters are baked in at apply time.** The panel offers six baked presets
-  rather than editable values, and each card writes its values into the text when
-  clicked. Expressions already applied do not update; Clear and apply another
-  card, or edit the `amp` / `freq` / `decay` variables at the top of the generated
+  rather than editable values, and Apply dynamics writes those values into the text. Expressions already applied do not update; Clear and apply another
+  preset, or edit the `amp` / `freq` / `decay` variables at the top of the generated
   expression.
 - **No Expression Controls are created.** The layer stays clean; the trade-off is
   that retuning means re-applying or editing the text.

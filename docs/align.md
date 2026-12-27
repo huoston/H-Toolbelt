@@ -1,7 +1,5 @@
 # Align & Distribute
 
-<img src="assets/screenshots/transform-tab.png" width="420" alt="The Transform tab, with the Anchor Point grid on the left and the Align to toggle, align buttons and distribute buttons on the right">
-
 ## What it does
 
 Aligns and distributes the selected layers by their bounding box **in
@@ -19,9 +17,8 @@ frame and the whole motion path shifts with it.
 1. Select the layers: one or more to align, two or more to distribute against the
    comp, three or more to distribute within the selection.
 2. Pick what to align against — **Comp** or **Selection**.
-3. Click one of the six align buttons, or one of the two distribute buttons.
-
-It applies immediately — there is no separate Apply button.
+3. Choose Align and one of six positions, or select a distribution axis.
+4. Confirm with **Align layers** or **Distribute layers**.
 
 ## Options
 

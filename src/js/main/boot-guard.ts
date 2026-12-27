@@ -30,9 +30,12 @@ export const FALLBACK_VARS: Record<string, string> = {
   "--htb-surface": "#2a2a2a",
   "--htb-surface-hover": "#333333",
   "--htb-text": "#e0e0e0",
-  "--htb-text-muted": "#9a9a9a",
-  "--htb-border": "#3a3a3a",
-  "--htb-accent": "#2f6fb0",
+  "--htb-text-muted": "#bcbcbc",
+  "--htb-border": "#818181",
+  "--htb-accent": "#66adf3",
+  "--htb-on-accent": "#101010",
+  "--htb-error": "#ff9682",
+  "--htb-dynamics": "#ff658a",
 };
 
 /** Apply the dark fallback CSS variables to :root. Never throws. */

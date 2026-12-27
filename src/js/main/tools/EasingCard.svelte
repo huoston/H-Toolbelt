@@ -199,9 +199,8 @@
     stroke-linecap: round;
   }
 
-  // Deliberately not the #e0654f of the error messages.
   .htb-ease-curve-dynamics {
-    stroke: #e5486e;
+    stroke: var(--htb-dynamics);
   }
 
   .htb-ease-card.htb-ease-active .htb-ease-curve {
@@ -209,15 +208,14 @@
   }
 
   // Two lines reserved whether or not the name needs them, so one- and two-line
-  // cards in the same row stay the same height. Anything longer is cut at two.
+  // cards in the same row stay the same height.
   .htb-ease-label {
-    font-size: 10px;
+    font-size: 11px;
     line-height: 1.2;
     text-align: center;
     white-space: normal;
     min-height: 2.4em;
-    max-height: 2.4em;
-    overflow: hidden;
+    overflow-wrap: anywhere;
     max-width: 100%;
   }
 </style>

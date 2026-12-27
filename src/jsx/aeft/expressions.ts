@@ -34,6 +34,7 @@ import { classifyArrivals, magnitude, subtractValues } from "../../shared/arriva
 import type { ArrivalReport, ArrivalSample } from "../../shared/arrival";
 import { buildExpression, findExpressionKind } from "../../shared/expressions";
 import type { ExpressionParams } from "../../shared/expressions";
+import { readExpression, writeExpression } from "./expression-write";
 
 export interface ExpressionResult {
   applied: number;
@@ -72,9 +73,6 @@ interface SkipLog {
   total: number;
 }
 
-/** How many names to list per reason before summarizing the rest. */
-const MAX_NAMES = 3;
-
 const newSkipLog = (): SkipLog => {
   return { reasons: [], names: [], total: 0 };
 };
@@ -95,15 +93,7 @@ const addSkip = (log: SkipLog, reason: string, name: string): void => {
 const describeSkips = (log: SkipLog): string => {
   const parts: string[] = [];
   for (let i = 0; i < log.reasons.length; i++) {
-    const names = log.names[i];
-    let shown = "";
-    for (let j = 0; j < names.length && j < MAX_NAMES; j++) {
-      shown += (j > 0 ? ", " : "") + names[j];
-    }
-    if (names.length > MAX_NAMES) {
-      shown += ", +" + (names.length - MAX_NAMES) + " more";
-    }
-    parts.push(log.reasons[i] + " (" + shown + ")");
+    parts.push(log.reasons[i] + " (" + log.names[i].join(", ") + ")");
   }
   return parts.join("; ");
 };
@@ -111,18 +101,6 @@ const describeSkips = (log: SkipLog): string => {
 /* -------------------------------------------------------------------------- */
 /* Property inspection                                                         */
 /* -------------------------------------------------------------------------- */
-
-/**
- * Read a property's expression without assuming it has one. Properties that do
- * not support expressions may not expose the field at all.
- */
-const readExpression = (p: Property): string => {
-  try {
-    return p.expression ? p.expression : "";
-  } catch (e) {
-    return "";
-  }
-};
 
 /** Whether the property accepts an expression at all. */
 const acceptsExpression = (p: Property): boolean => {
@@ -291,7 +269,12 @@ export const applyExpression = (
         addSkip(skips, "Property does not accept expressions", name);
         continue;
       }
-      if (readExpression(p) !== "") {
+      const before = readExpression(p);
+      if (before === null) {
+        addSkip(skips, "Could not read expression", name);
+        continue;
+      }
+      if (before !== "") {
         addSkip(skips, "Already has an expression (not overwritten)", name);
         continue;
       }
@@ -314,7 +297,11 @@ export const applyExpression = (
         continue;
       }
 
-      p.expression = text;
+      const failure = writeExpression(p, before, text);
+      if (failure) {
+        addSkip(skips, failure, name);
+        continue;
+      }
       applied++;
       if (arrivals.eased > 0) {
         partials.push(
@@ -367,29 +354,29 @@ export const clearExpressions = (): ExpressionResult => {
   }
 
   let cleared = 0;
+  const failures: string[] = [];
   app.beginUndoGroup("H-Toolbelt: Clear Expressions");
   try {
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
-      if (readExpression(p) === "") continue;
-      try {
-        p.expression = "";
-        cleared++;
-      } catch (e) {
-        // A property that reports an expression but rejects the write is rare
-        // enough to leave alone rather than abort the whole run over.
-      }
+      if (!acceptsExpression(p)) continue;
+      const before = readExpression(p);
+      if (before === "") continue;
+      const failure = before === null ? "Could not read expression" : writeExpression(p, before, "");
+      if (failure) failures.push(p.name + ": " + failure);
+      else cleared++;
     }
   } finally {
     app.endUndoGroup();
   }
 
-  if (cleared === 0) {
+  if (cleared === 0 && failures.length === 0) {
     return { applied: 0, message: "No expressions to clear in the selection." };
   }
   return {
     applied: cleared,
     message:
-      "Cleared " + cleared + " expression" + (cleared === 1 ? "" : "s"),
+      "Cleared " + cleared + " expression" + (cleared === 1 ? "" : "s") +
+      (failures.length ? ". " + failures.join("; ") : ""),
   };
 };

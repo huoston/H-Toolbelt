@@ -3,9 +3,13 @@ import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte"; 
 import {sveltePreprocess} from "svelte-preprocess"; 
 
-import { cep, CepOptions, runAction } from "vite-cep-plugin";
+import { cep, type CepOptions, runAction } from "vite-cep-plugin";
+import { manifestTemplate } from "vite-cep-plugin/lib/templates/manifest-template.js";
+import { debugTemplate } from "vite-cep-plugin/lib/templates/debug-template.js";
 import cepConfig from "./cep.config";
 import path from "path";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { extendscriptConfig } from "./vite.es.config";
 
 const extensions = [".js", ".ts", ".tsx"];
@@ -32,6 +36,15 @@ const action = process.env.BOLT_ACTION;
 // smoke test runs against the debug build instead of being weakened.
 const isDebugBuild = process.env.BOLT_DEBUG_BUILD === "true";
 
+// Stamp both compilers from the same inputs, including uncommitted changes.
+const hash = createHash("sha256");
+for (const file of [
+  "vite.config.ts", "vite.es.config.ts", "src/shared/shared.ts", "src/shared/easing.ts",
+  "src/shared/easing-plan.ts", "src/jsx/index.ts", "src/jsx/aeft/aeft.ts", "src/jsx/aeft/easing.ts",
+  "src/js/lib/utils/bolt.ts", "src/js/main/tools/EasingsPanel.svelte",
+]) hash.update(readFileSync(file, "utf8").replace(/\r\n/g, "\n")).update("\0");
+const buildId = "HTB-" + hash.digest("hex").slice(0, 12);
+
 let input: { [key: string]: string } = {};
 cepConfig.panels.map((panel) => {
   input[panel.name] = path.resolve(root, panel.mainPath);
@@ -51,14 +64,36 @@ const config: CepOptions = {
   packages: cepConfig.installModules || [],
 };
 
-if (action) runAction(config, action);
-
 // https://vitejs.dev/config/
 export default defineConfig({
+  define: { __HTB_BUILD__: JSON.stringify(buildId) },
   plugins: [
     svelte({ preprocess: sveltePreprocess({ typescript: true }) }), 
-    // svelte(), 
-    cep(config),
+    {
+      ...cep(config),
+      config(_, { command }) {
+        if (command === "serve" && action) runAction(config, action);
+      },
+      // In 2.2.3 the original hook always replaces a mismatched CEP link.
+      generateBundle() {
+        const panels = cepConfig.panels.map((panel) => ({
+          ...cepConfig,
+          ...panel,
+          id: panel.id || `${cepConfig.id}.${panel.name}`,
+        }));
+        const extension = { ...cepConfig, panels };
+        this.emitFile({
+          type: "asset",
+          fileName: "CSXS/manifest.xml",
+          source: manifestTemplate(extension),
+        });
+        this.emitFile({
+          type: "asset",
+          fileName: ".debug",
+          source: debugTemplate(extension).trim(),
+        });
+      },
+    },
   ],
   resolve: {
     alias: [{ find: "@esTypes", replacement: path.resolve(__dirname, "src") }],
@@ -114,4 +149,5 @@ extendscriptConfig(
   extensions,
   isProduction,
   isPackage,
+  buildId,
 );
