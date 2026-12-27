@@ -6,59 +6,18 @@
   Email: hello@huoston.art
   Version: 0.1.0
   Created: 2026-07-20
-  Modified: 2026-11-05
+  Modified: 2026-12-27
   License: GPL-3.0-or-later
   SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
   let { active }: { active: boolean } = $props();
-  import ActionBar from "../ActionBar.svelte";
+  import ComposerActions from "./ComposerActions.svelte";
   import { evalTS } from "../../lib/utils/bolt";
-  import { toolResult } from "../toolResult";
   import { DYNAMICS_PRESETS } from "../../../shared/dynamics";
-  import type { DynamicsPreset } from "../../../shared/dynamics";
   import { oscillation } from "../../../shared/dynamics";
 
-  let feedback: string = $state("");
-  let isError: boolean = $state(false);
   let busy: boolean = $state(false);
-
-  const apply = async (p: DynamicsPreset): Promise<void> => {
-    if (busy) return;
-    busy = true;
-    isError = false;
-    feedback = "Applying…";
-    try {
-      const res = await toolResult(
-        evalTS("applyExpression", p.kind, p.amplitude, p.frequency, p.decay),
-        (message) => (feedback = message)
-      );
-      isError = res.applied === 0;
-      feedback = isError ? "Not applied: " + res.message : res.message;
-    } catch (e) {
-      isError = true;
-      feedback = `Error: ${e instanceof Error ? e.message : String(e)}`;
-    } finally {
-      busy = false;
-    }
-  };
-
-  const clear = async (): Promise<void> => {
-    if (busy) return;
-    busy = true;
-    isError = false;
-    feedback = "Clearing…";
-    try {
-      const res = await toolResult(evalTS("clearExpressions"), (message) => (feedback = message));
-      isError = res.applied === 0;
-      feedback = isError ? "Not cleared: " + res.message : res.message;
-    } catch (e) {
-      isError = true;
-      feedback = `Error: ${e instanceof Error ? e.message : String(e)}`;
-    } finally {
-      busy = false;
-    }
-  };
 
   let effect = $state("bounce");
   let strength = $state("Medium");
@@ -78,16 +37,17 @@
     <small>Illustrative response · {preset.hint}</small>
   </div>
   <label>Effect
-    <select disabled={busy} bind:value={effect} onchange={() => feedback = ""}>
+    <select disabled={busy} bind:value={effect}>
       <option value="bounce">Bounce</option><option value="elastic">Elastic</option>
     </select>
   </label>
   <div><small>Intensity</small>
     <div class="segments" role="group" aria-label="Intensity">
       {#each ["Soft", "Medium", "Hard"] as level}
-        <button disabled={busy} aria-pressed={strength === level} onclick={() => { strength = level; feedback = ""; }}>{level}</button>
+        <button disabled={busy} aria-pressed={strength === level} onclick={() => { strength = level; }}>{level}</button>
       {/each}
     </div>
   </div>
 </div>
-<ActionBar label="Apply dynamics" apply={() => apply(preset)} {clear} {busy} {feedback} {isError} />
+<ComposerActions {active} bind:busy stage="Dynamics"
+  apply={() => evalTS("applyExpression", preset.kind, preset.amplitude, preset.frequency, preset.decay)} />

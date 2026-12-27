@@ -98,6 +98,9 @@
     font-weight: 600;
   }
 
+  .htb-clear-note + .actions { flex-wrap: wrap; }
+  .htb-clear-note + .actions .htb-feedback { flex-basis: 100%; }
+
   .htb-clear-note {
     margin: 5px 0;
     font-size: 11px;

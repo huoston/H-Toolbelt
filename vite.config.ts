@@ -41,6 +41,11 @@ const hash = createHash("sha256");
 for (const file of [
   "vite.config.ts", "vite.es.config.ts", "src/shared/shared.ts", "src/shared/easing.ts",
   "src/shared/easing-plan.ts", "src/jsx/index.ts", "src/jsx/aeft/aeft.ts", "src/jsx/aeft/easing.ts",
+  "src/shared/expression-composer.ts", "src/shared/arrival.ts", "src/shared/dynamics.ts",
+  "src/shared/expressions.ts", "src/shared/loop.ts", "src/jsx/aeft/expression-write.ts",
+  "src/jsx/aeft/expressions.ts", "src/jsx/aeft/loop.ts", "src/js/main/ActionBar.svelte",
+  "src/js/main/tools/ComposerActions.svelte", "src/js/main/tools/ExpressionsPanel.svelte",
+  "src/js/main/tools/LoopPanel.svelte", "src/js/main/help.ts", "src/js/main/main.scss",
   "src/js/lib/utils/bolt.ts", "src/js/main/tools/EasingsPanel.svelte",
 ]) hash.update(readFileSync(file, "utf8").replace(/\r\n/g, "\n")).update("\0");
 const buildId = "HTB-" + hash.digest("hex").slice(0, 12);
