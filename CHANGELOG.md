@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added [Expression Composer](./docs/expression-composer.md) for one Dynamics
+  and one Loop stage per animated property. Apply in either order, replace a
+  stage or remove it separately. Adopt exact legacy programs on edit and
+  preserve external expressions. Native verification remains pending.
+- Added checked batch recovery and generated expression and host checks for
+  both debug and minified panel builds.
 - Added selection inspection, independent consecutive runs, Pass through and
   a normalized sequence plan for scalar and linear 2D Position keys.
 - Added a typed workspace registry and a guide for extending the panel.

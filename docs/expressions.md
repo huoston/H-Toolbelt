@@ -6,8 +6,7 @@ Writes a bounce or elastic expression onto the properties you have selected
 from the **Dynamics** section of the Motion tab. Both effects measure the
 property's velocity going into each keyframe and add a decaying oscillation scaled
 by it, so the overshoot inherits the speed of your animation instead of being a
-fixed nudge. **Clear** removes
-expressions again.
+fixed nudge. Apply a new preset to replace the existing Dynamics stage.
 
 Parameters are baked into the generated expression text — no Expression Controls
 are added to your layer.
@@ -20,7 +19,10 @@ are added to your layer.
    [Easings](./easings.md).
 3. Choose the effect and intensity. Confirm with **Apply dynamics**.
 
-To remove expressions, select the properties and click **Clear**.
+Use **Remove Dynamics** to keep Loop. Choose **Refresh** to inspect the
+selection. **Clear all expressions** also deletes hand-written expressions.
+See [Expression Composer](./expression-composer.md) for ownership, migration
+and recovery rules. Native acceptance is pending.
 
 ## Options
 
@@ -46,9 +48,7 @@ it overshoots to both sides.
 
 ## When it refuses (and why)
 
-Skipped properties are grouped by reason and named, e.g.
-`Skipped 2: Needs 2+ keyframes (Rotation, Opacity)`. On partial success:
-`Applied bounce to 3 properties; skipped 1: Already has an expression (not overwritten) (Scale)`.
+The host reports skipped targets by layer, property and match name.
 
 | Message                                          | Why                                                                                                    | What to do                                                              |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -57,19 +57,20 @@ Skipped properties are grouped by reason and named, e.g.
 | `Needs 2+ keyframes`                              | The effect scales the velocity into a keyframe. With fewer than two there is nothing to measure, so the expression would be inert. | Add a second keyframe.        |
 | `Arrival is eased — needs Linear or an In curve into the keyframe` | The overshoot is scaled by the speed going into each keyframe. After Easy Ease or any Out / In-Out curve that speed is zero, so the effect would be invisible. | Set the keyframes' incoming ease to Linear (or apply Linear or an In curve from Easings), then apply again. |
 | `Could not read keyframe values`                  | The arrival is measured before applying, and After Effects would not hand over the values.              | Unusual; please open an issue.                                           |
-| `Already has an expression (not overwritten)`     | The property already carries an expression, which is never replaced.                                    | Clear it first if you really want to replace it.                         |
+| `External expression preserved` | External text is protected even when disabled. | Leave it intact or select another property. |
+| `Invalid, modified or ambiguous H-Toolbelt expression refused` | The complete program could not be verified. | Inspect the source before editing manually. |
 | `Property does not accept expressions`            | After Effects reports the property cannot take one.                                                     | Nothing to do for that property.                                         |
 | `Unsupported property type`                       | Not a 1D/2D/3D numeric property — colors, masks, shape paths and text documents are excluded.           | Apply to a numeric property such as Position, Scale, Rotation, Opacity.  |
-| `Unknown effect: X`                               | An unrecognized effect id reached the host.                                                             | Should not happen from the panel; please open an issue.                  |
+| `Unknown effect or invalid parameters: X`                               | An unrecognized effect id reached the host.                                                             | Should not happen from the panel; please open an issue.                  |
 
 When only some of a property's arrivals are eased, it still gets the effect and the
-message ends with a warning such as `partial: Scale (1 of 3 arrivals eased)`:
-those keyframes will not overshoot.
+message reports how many arrivals are eased. Expect little or no overshoot
+at those keys.
 
 Very short segments (for Easy Ease, under about 9 frames) still keep a little speed,
 so they bounce weakly instead of being skipped.
 
-For **Clear**:
+For **Clear all expressions**:
 
 | Message                                     | Why                                                    |
 | ------------------------------------------- | ------------------------------------------------------- |
@@ -77,29 +78,9 @@ For **Clear**:
 | `No expressions to clear in the selection.` | None of the selected properties carried an expression.  |
 | `Cleared N expressions`                     | Success.                                                |
 
-## Notes and limitations
+## Playback
 
-- **The expression text is ES3.** After Effects ships two expression engines, and
-  a project switched to *Legacy ExtendScript* (File → Project Settings →
-  Expressions) treats modern JavaScript syntax as a parse error, which would
-  disable the expression with a yellow banner. The generated text avoids it, so
-  the effects work under both engines.
-- **Clear removes *any* expression in the selection**, not only the ones this
-  tool wrote — including hand-written ones. "Clear" on a selection you made is
-  unambiguous, and a filter that silently spared some expressions would be more
-  surprising. Expressions written by this tool are identifiable by their
-  `// H-Toolbelt` first line if you want to check before clearing.
-- **Existing expressions are never overwritten.** Hand-written expression work is
-  not something an undo you reach for a day later will bring back.
-- **The effect starts after the last keyframe reached.** Before the first
-  keyframe the expression falls through to the property's plain value, so the
-  property behaves normally until the animation actually starts.
-- **Choosing another preset does not update already-applied expressions.** The
-  values are baked into the text at the moment you click, and a property that
-  already has an expression is refused. To retune, Clear and apply another preset —
-  or edit the `amp` / `freq` / `decay` variables directly at the top
-  of the expression, which is plain readable code.
-- **In development.** Using Dynamics and Loops on the same property:
-  [issue #1](https://github.com/huoston/H-Toolbelt/issues/1). Back, Elastic and Bounce easings between keyframes, so an
-  eased arrival can still overshoot: [issue #2](https://github.com/huoston/H-Toolbelt/issues/2).
-- The whole operation is a single undo step.
+Dynamics samples the incoming velocity one tenth of a frame before the latest
+key. Before the first key there is no arrival. A repeating Loop uses the
+effective time in its window. To see a repeated bounce, include a moving key
+inside the window. See [time and motion](./expression-composer.md#time-and-motion).

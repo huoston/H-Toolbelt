@@ -58,8 +58,9 @@ Earlier versions are not supported because the panel needs the CEP 11 runtime
 
 ## In development
 
-- **Loop and Dynamics on the same property.** Each writes its own expression today,
-  so a property takes one or the other.
+- **[Expression Composer](./docs/expression-composer.md)** combines Dynamics and Loop
+  in one expression with separate Apply and Remove actions. Native verification
+  is [pending](./docs/expression-composer-gate.md).
   [Issue #1](https://github.com/huoston/H-Toolbelt/issues/1)
 - **Back, Elastic and Bounce easings between keyframes**, so an eased arrival can
   still overshoot. [Issue #2](https://github.com/huoston/H-Toolbelt/issues/2)
@@ -106,6 +107,11 @@ yarn test          # shared modules and simulated host properties
 yarn typecheck     # type-check the ExtendScript host and the Svelte UI
 yarn smoke         # debug build + bundle symbol check + host ES3 check
 ```
+
+For the full composer checks, install the locked Worker dependencies in
+`telemetry` as well. Close After Effects and run
+`pwsh.exe -NoProfile -File scripts/validate-composer.ps1` from the root.
+The last build is the minified panel. Local receipts stay in `LOCAL_DIAGNOSTICS`.
 
 On Windows, Vitest uses threads to avoid temporary module writes by the fork
 transport on mounted drives. Test selection and isolation are unchanged.
