@@ -510,3 +510,73 @@ it.each([true,false])("recovers across properties or warns when recovery fails (
   if (!fails) expect(JSON.stringify([a.states,b.states])).toBe(before);
   expect(host.endUndoGroup).toHaveBeenCalledTimes(1);
 });
+
+
+// Return fresh native-like wrappers on every read while retaining one backing
+// animation. Reference inequality must not invalidate the same logical target.
+function wrappedFixture() {
+  const p = property(true, 0, 3);
+  p.selectedKeys = [1,2];
+  const host = fixture(p);
+  const ids = { comp: 101, layer: 202, property: 2, group: 6, generation: 0 };
+  class WrappedComp {
+    id = ids.comp;
+    get selectedLayers() {
+      const generation = ids.generation;
+      const view = Object.assign({}, p, {
+        propertyIndex: ids.property,
+        propertyGroup: (_up: number) => {
+          if (generation !== ids.generation) throw new Error("Object is Invalid");
+          return { propertyIndex: ids.group, matchName: "ADBE Transform Group" };
+        },
+      });
+      return [{ id: ids.layer, name: "Shape Layer 1", matchName: "ADBE Vector Layer",
+        threeDLayer: false, locked: false, selectedProperties: [view] }];
+    }
+  }
+  vi.stubGlobal("CompItem", WrappedComp);
+  Object.defineProperty(host.project, "activeItem", { get: () => new WrappedComp() });
+  return { p, host, ids };
+}
+
+it("accepts fresh wrappers with stable target IDs and preserves exterior sides and K3", () => {
+  const { p, host } = wrappedFixture();
+  const before = structuredClone(p.states);
+  const read = inspectEasing();
+  expectNoWrites(p, host);
+  expect(planEasing(read.targets, quad, "each").segments).toBe(1);
+  expect(applyEasing(quad, "each", read.ticket).applied).toBe(2);
+  expect(p.states[0].left).toEqual(before[0].left);
+  expect(p.states[1].right).toEqual(before[1].right);
+  expect(p.states[2]).toEqual(before[2]);
+  expect(host.beginUndoGroup).toHaveBeenCalledTimes(1);
+  expect(host.endUndoGroup).toHaveBeenCalledTimes(1);
+  expect(p.selectedKeys).toEqual([1,2]);
+  expect(applyEasing(quad, "each", read.ticket).applied).toBe(0);
+});
+
+it.each(["composition", "layer", "path", "keys", "value", "exterior", "removed target"])(
+  "rejects changed %s with fresh wrappers before any write", change => {
+    const { p, host, ids } = wrappedFixture();
+    const read = inspectEasing();
+    if (change === "composition") ids.comp++;
+    if (change === "layer") ids.layer++;
+    if (change === "path") ids.property++;
+    if (change === "keys") p.selectedKeys = [2,3];
+    if (change === "value") p.values[0] = [1,0,0];
+    if (change === "exterior") p.states[1].right.speed++;
+    if (change === "removed target") ids.generation++;
+    const result = applyEasing(quad, "each", read.ticket);
+    expect(result.applied).toBe(0);
+    expect(result.message).toMatch(/Selection changed|Object is Invalid/);
+    expectNoWrites(p, host);
+  },
+);
+
+it("reports a superseded inspection ticket and performs no writes", () => {
+  const { p, host } = wrappedFixture();
+  const old = inspectEasing();
+  inspectEasing();
+  expect(applyEasing(quad, "each", old.ticket).message).toContain("inspection ticket superseded");
+  expectNoWrites(p, host);
+});

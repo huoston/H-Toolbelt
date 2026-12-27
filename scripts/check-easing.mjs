@@ -24,7 +24,8 @@ const keys = [1,2,3].map(i => ({
 const calls = [];
 const p = {
   name: "Position", matchName: "ADBE Position", propertyType: 1, propertyValueType: 6413,
-  propertyDepth: 2, propertyGroup: () => ({ matchName: "ADBE Transform Group" }),
+  propertyDepth: 2, propertyIndex: 2,
+  propertyGroup: () => ({ propertyIndex: 6, matchName: "ADBE Transform Group" }),
   selectedKeys: [1,2], numKeys: 3, canVaryOverTime: true, expression: "",
   isSeparationLeader: true, dimensionsSeparated: false, isSpatial: true,
   isInterpolationTypeValid: type => type === 2,
@@ -42,14 +43,20 @@ const p = {
     Object.assign(keys[i-1], { left, right, incoming: 2, outgoing: 2 });
   },
 };
-const comp = new CompItem();
-comp.selectedLayers = [{ name: "Shape Layer 1", matchName: "ADBE Vector Layer",
-  locked: false, threeDLayer: false, selectedProperties: [p] }];
+// Each read produces fresh wrappers for the same native target. The generated
+// host must compare stable IDs and property paths, not JavaScript references.
+const currentComp = () => {
+  const comp = new CompItem();
+  comp.id = 101;
+  comp.selectedLayers = [{ id: 202, name: "Shape Layer 1", matchName: "ADBE Vector Layer",
+    locked: false, threeDLayer: false, selectedProperties: [{ ...p }] }];
+  return comp;
+};
 Object.assign(globalThis, {
   $: {}, BridgeTalk: { appName: "aftereffects" }, CompItem, KeyframeEase,
   PropertyType: { PROPERTY: 1 }, PropertyValueType: { ThreeD_SPATIAL: 6413, TwoD_SPATIAL: 6415 },
   KeyframeInterpolationType: { LINEAR: 1, BEZIER: 2, HOLD: 3 },
-  app: { project: { activeItem: comp },
+  app: { project: { get activeItem() { return currentComp(); } },
     beginUndoGroup() { calls.push("begin"); }, endUndoGroup() { calls.push("end"); } },
 });
 await import("../dist/cep/jsx/index.js");

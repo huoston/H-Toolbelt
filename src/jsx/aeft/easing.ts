@@ -40,9 +40,11 @@ interface RecordSet {
   geometry: string[];
   reads: string[];
   failed: boolean;
+  identity: string | null;
 }
 interface Snapshot {
   comp: CompItem;
+  compId: number | null;
   records: RecordSet[];
   targets: Target[];
 }
@@ -296,19 +298,48 @@ function readKeys(record: RecordSet): Sample[] {
   return keys;
 }
 
-function selectionRead<T>(label: string, read: () => T): T {
+function selectionRead<T>(label: string, read: () => T, allowNull = false): T {
   try {
     const result = read();
-    check(result !== undefined && result !== null, "Missing " + label);
+    check(result !== undefined, "Missing " + label);
+    if (!allowNull) check(result !== null, "Missing " + label);
     return result;
   } catch (error) {
     throw new Error("capture · " + label + " · " + errorText(error));
   }
 }
 
+// Compare native targets by IDs and an indexed property path instead of assuming
+// that separate reads preserve the same JavaScript wrapper references.
+function stableId(value: unknown, label: string): number | null {
+  if (value === undefined) return null;
+  check(typeof value === "number" && valid(value) && Math.floor(value) === value,
+    "Cannot read stable " + label);
+  return value as number;
+}
+function targetIdentity(comp: CompItem, layer: Layer, property: Property): string | null {
+  const compId = stableId(comp.id, "composition ID");
+  const layerId = stableId(layer.id, "layer ID");
+  // Layer.id was added in AE 22. Older hosts retain the conservative handle check.
+  if (compId === null || layerId === null) return null;
+  const depth = property.propertyDepth;
+  check(valid(depth) && depth >= 1 && Math.floor(depth) === depth, "Invalid property depth");
+  const path: [number, string][] = [];
+  for (let d = depth - 1; d >= 0; d--) {
+    const node = d ? property.propertyGroup(d) : property;
+    const index = node.propertyIndex;
+    const name = node.matchName;
+    check(valid(index) && index >= 1 && Math.floor(index) === index &&
+      typeof name === "string" && name !== "", "Cannot read indexed property identity");
+    path.push([index, name]);
+  }
+  return JSON.stringify([compId, layerId, path]);
+}
+
 function capture(): Snapshot {
   const comp = selectionRead("activeItem", () => app.project.activeItem);
   if (!(comp instanceof CompItem)) throw new Error("Open a composition first");
+  const compId = selectionRead("composition ID", () => stableId(comp.id, "composition ID"), true);
   const records: RecordSet[] = [];
   const targets: Target[] = [];
   const layers = selectionRead("selectedLayers", () => comp.selectedLayers);
@@ -322,7 +353,8 @@ function capture(): Snapshot {
       const total = selectionRead("numKeys", () => p.numKeys);
       check(valid(total) && total >= indices.length && Math.floor(total) === total, "Invalid numKeys");
       const record: RecordSet = { layer, property: p, indices, total, states: [], geometry: [],
-        reads: ["Selected keys = " + indices.length + " of " + total], failed: false };
+        reads: ["Selected keys = " + indices.length + " of " + total], failed: false,
+        identity: selectionRead("target identity", () => targetIdentity(comp, layer, p), true) };
       const target: Target = { label: field(() => layer.name) + " / " + field(() => p.name),
         keys: [], count: indices.length, refusal: "" };
       if (indices.length) {
@@ -338,7 +370,7 @@ function capture(): Snapshot {
       targets.push(target);
     }
   }
-  return { comp, records, targets };
+  return { comp, compId, records, targets };
 }
 
 // Diagnostic failures must never authorize or prevent a write. Only numeric
@@ -382,14 +414,32 @@ export function inspectEasing(): Inspection {
   return { ticket: ++serial, targets: inspected.targets, diagnostics };
 }
 
-function sameScope(a: Snapshot, b: Snapshot): boolean {
-  if (a.comp !== b.comp || JSON.stringify(a.targets) !== JSON.stringify(b.targets)) return false;
+function scopeDifference(a: Snapshot, b: Snapshot): string {
+  if (a.compId !== null || b.compId !== null) {
+    if (a.compId !== b.compId) return "composition identity differs";
+    if (stableId(a.comp.id, "composition ID") !== a.compId) return "original composition changed";
+  } else if (a.comp !== b.comp) return "composition handle differs; stable ID unavailable";
+  if (a.records.length !== b.records.length) return "property count differs";
   for (let i = 0; i < a.records.length; i++) {
     const x = a.records[i], y = b.records[i];
-    if (x.layer !== y.layer || x.property !== y.property || x.total !== y.total ||
-        x.indices.join(",") !== y.indices.join(",") || x.geometry.join("|") !== y.geometry.join("|")) return false;
+    if (x.identity !== null || y.identity !== null) {
+      if (x.identity !== y.identity) return "target identity differs at property " + (i + 1);
+      // Re-read the retained handle's path: a removed or moved target must not
+      // silently resolve to another property now occupying its old index.
+      if (targetIdentity(a.comp, x.layer, x.property) !== x.identity)
+        return "original target changed at property " + (i + 1);
+    } else if (x.layer !== y.layer || x.property !== y.property) {
+      return "target handle differs; stable ID unavailable";
+    }
+    if (x.total !== y.total) return "keyframe count differs";
+    if (x.indices.join(",") !== y.indices.join(",")) return "selected key indices differ";
+    if (x.geometry.join("|") !== y.geometry.join("|")) return "spatial tangents differ";
   }
-  return true;
+  if (JSON.stringify(a.targets) !== JSON.stringify(b.targets)) return "key data or eligibility differs";
+  return "";
+}
+function sameScope(a: Snapshot, b: Snapshot): boolean {
+  return scopeDifference(a, b) === "";
 }
 interface Edit {
   record: RecordSet;
@@ -432,8 +482,10 @@ function verify(record: RecordSet, s: State) {
 export function applyEasing(curve: Bezier, mode: Mode, ticket: number): ApplyEasingResult {
   const previous = inspected;
   inspected = null;
-  const changed = { applied: 0, message: "Selection changed. Refresh and review before applying." };
-  if (!previous || ticket !== serial) return changed;
+  const changed = (reason: string): ApplyEasingResult => ({ applied: 0,
+    message: "Selection changed (" + reason + "). Refresh and review before applying." });
+  if (!previous) return changed("inspection missing or already consumed");
+  if (ticket !== serial) return changed("inspection ticket superseded");
   for (let i = 0; i < previous.targets.length; i++) {
     if (previous.targets[i].readFailed) return { applied: 0, message: previous.targets[i].refusal };
   }
@@ -442,17 +494,18 @@ export function applyEasing(curve: Bezier, mode: Mode, ticket: number): ApplyEas
   let current: Snapshot;
   try {
     current = capture();
-    if (!sameScope(previous, current)) {
+    const difference = scopeDifference(previous, current);
+    if (difference) {
       for (let i = 0; i < current.records.length; i++) {
         if (current.records[i].failed) return { applied: 0, message: current.targets[i].refusal };
       }
-      return changed;
+      return changed(difference);
     }
     for (let i = 0; i < current.records.length; i++) {
       const before = previous.records[i].states, now = current.records[i].states;
-      if (before.length !== now.length) return changed;
+      if (before.length !== now.length) return changed("temporal state count differs");
       for (let k = 0; k < now.length; k++) {
-        if (!matches(now[k], before[k])) return changed;
+        if (!matches(now[k], before[k])) return changed("temporal settings differ at K" + now[k].index);
       }
     }
     const plan = planEasing(current.targets, curve, mode);
