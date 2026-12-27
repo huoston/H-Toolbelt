@@ -17,7 +17,7 @@
   SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <script lang="ts">
-  import { evalTS } from "../../lib/utils/bolt";
+  import { buildInfo, evalTS } from "../../lib/utils/bolt";
   import { toolResult } from "../toolResult";
   import { EASING_PRESETS } from "../../../shared/easing";
   import type { Bezier } from "../../../shared/easing";
@@ -46,6 +46,7 @@
   let scope = $state.raw<Inspection | null>(null);
   let reading = $state(false);
   let notice = $state("");
+  let identity = $state("");
   let feedback = $state("");
   let busy = $state(false);
   let isError = $state(false);
@@ -125,10 +126,14 @@
     } catch (error) {
       if (id !== generation) return;
       scope = null;
-      notice = "Cannot inspect selection. Open a composition and refresh.";
+      const reason = (error as { message?: string })?.message;
+      notice = "Cannot inspect selection. " + (reason || "Refresh to try again.");
     } finally {
       clearTimeout(timer);
-      if (id === generation) reading = false;
+      if (id === generation) {
+        identity = buildInfo();
+        reading = false;
+      }
     }
   }
 
@@ -180,10 +185,10 @@
         {/each}
       </details>
     {/if}
-    {#if scope?.diagnostics?.length}
+    {#if identity}
       <details>
         <summary>Selection diagnostics</summary>
-        <pre class="selection-details">{scope.diagnostics.join("\n\n")}</pre>
+        <pre class="selection-details">{identity + "\n" + (scope?.diagnostics?.join("\n\n") ?? notice)}</pre>
       </details>
     {/if}
   </div>

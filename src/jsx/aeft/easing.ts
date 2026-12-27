@@ -18,7 +18,6 @@
 import type { Bezier, EaseSide } from "../../shared/easing";
 import { planEasing } from "../../shared/easing-plan";
 import type { Mode, Target, Inspection, Sample } from "../../shared/easing-plan";
-import { readExpression } from "./expression-write";
 
 export interface ApplyEasingResult {
   applied: number;
@@ -51,6 +50,38 @@ interface Snapshot {
 function check(value: boolean, reason: string) {
   if (!value) throw new Error(reason);
 }
+// Only explicit unsupported cases may be skipped alongside eligible properties.
+function supported(value: boolean, reason: string) {
+  if (!value) throw reason;
+}
+function errorText(error: unknown, details = true): string {
+  function part(key: string): string {
+    try {
+      const value = (error as any)[key];
+      return typeof value === "string" || typeof value === "number" ? String(value) : "";
+    } catch (_) { return ""; }
+  }
+  const name = part("name"), message = part("message");
+  let text = message ? (name ? name + ": " : "") + message : name;
+  if (!text) {
+    try { text = String(error); } catch (_) { text = "Unreadable host error"; }
+  }
+  if (!details) return text;
+  const fullFileName = part("fileName");
+  const file = fullFileName.substring(Math.max(fullFileName.lastIndexOf("/"), fullFileName.lastIndexOf("\\")) + 1);
+  const line = part("line") || part("lineNumber");
+  if (file) text += " · " + file;
+  if (line) text += " · line " + line;
+  // Keep function names only. ExtendScript stacks can include argument values.
+  let stack = part("stack");
+  try { if (!stack && typeof $ !== "undefined") stack = String($.stack || ""); } catch (_) {}
+  const frames = stack.split(/[\r\n]+/);
+  for (let i = 0; i < frames.length && i < 10; i++) {
+    const frame = /^\s*(?:at\s+)?([\w$.]+)\s*\(/.exec(frames[i]);
+    if (frame) text += " > " + frame[1];
+  }
+  return text;
+}
 function valid(n: number) {
   return typeof n === "number" && isFinite(n);
 }
@@ -62,7 +93,7 @@ function absence(value: unknown): string {
 
 // Capture the original result. A second host call could hide a transient failure.
 function nativeRead<T, U>(record: RecordSet, label: string, reason: string,
-    call: () => T, decode: (value: T) => U, unused = false, trace = true): U | null {
+    call: () => T, decode: (value: T) => U, unused = false): U | null {
   const prefix = "readKeys · " + label + " · ";
   let stage = "call";
   let problem: string;
@@ -74,10 +105,12 @@ function nativeRead<T, U>(record: RecordSet, label: string, reason: string,
     if (!missing) {
       shape = value instanceof Array ? "array[" + value.length + "]" : typeof value;
       const result = decode(value);
-      if (trace) {
-        const detail = typeof result === "object" && result !== null ? JSON.stringify(result) : String(result);
-        record.reads.push(prefix + "returned " + shape + " " + detail);
-      }
+      let detail = "";
+      try {
+        detail = label.indexOf("InterpolationType") >= 0 ? interpolation(result as KeyframeInterpolationType) :
+          typeof result === "object" && result !== null ? JSON.stringify(result) : String(result);
+      } catch (_) { detail = "(unprintable)"; }
+      record.reads.push(prefix + "returned " + shape + " " + detail);
       return result;
     }
     if (unused) {
@@ -86,8 +119,7 @@ function nativeRead<T, U>(record: RecordSet, label: string, reason: string,
     }
     problem = "returned " + missing;
   } catch (error) {
-    const message = String(error).replace(/^Error:\s*/, "");
-    problem = stage === "return read" && /^unexpected /.test(message) ? message : stage + " threw " + String(error);
+    problem = stage + " threw " + (label === "expression" ? "unreadable expression" : errorText(error));
     if (shape) problem += " (returned " + shape + ")";
   }
   record.failed = true;
@@ -124,9 +156,9 @@ function ease(record: RecordSet, i: number, incoming: boolean) {
       const e = v[0];
       const missing = absence(e);
       check(!missing, "unexpected [0] " + missing);
-      const speed = e.speed;
+      const speed = selectionRead("ease[0].speed", () => e.speed);
       check(valid(speed), "unexpected speed " + typeof speed);
-      const influence = e.influence;
+      const influence = selectionRead("ease[0].influence", () => e.influence);
       check(valid(influence) && influence >= 0.1 && influence <= 100, "unexpected influence " + typeof influence);
       return { speed, influence };
     });
@@ -138,8 +170,9 @@ function flag(value: boolean) {
 }
 
 function keyRead<T, U>(record: RecordSet, i: number, method: string, call: () => T, decode: (value: T) => U) {
-  const label = "K" + i + " · " + method + "(" + i + ")";
-  return nativeRead(record, label, "Cannot read " + label, call, decode, false, false)!;
+  const side = method === "keyInInterpolationType" ? " in" : method === "keyOutInterpolationType" ? " out" : "";
+  const label = "K" + i + side + " · " + method + "(" + i + ")";
+  return nativeRead(record, label, "Cannot read " + label, call, decode)!;
 }
 
 function state(record: RecordSet, index: number): State {
@@ -150,35 +183,50 @@ function state(record: RecordSet, index: number): State {
   };
   const incoming = keyRead(record, index, "keyInInterpolationType", () => p.keyInInterpolationType(index), type);
   const outgoing = keyRead(record, index, "keyOutInterpolationType", () => p.keyOutInterpolationType(index), type);
-  check(!keyRead(record, index, "keyTemporalAutoBezier", () => p.keyTemporalAutoBezier(index), flag) &&
+  supported(!keyRead(record, index, "keyTemporalAutoBezier", () => p.keyTemporalAutoBezier(index), flag) &&
     !keyRead(record, index, "keyTemporalContinuous", () => p.keyTemporalContinuous(index), flag),
     "Separate linked or automatic temporal handles first");
   return { index, incoming, outgoing, left: ease(record, index, true),
     right: ease(record, index, false) };
 }
 
+function getter<T>(record: RecordSet, name: string, call: () => T): T {
+  return nativeRead(record, name, "Cannot read " + name, call, value => value)!;
+}
+
 function layerPosition(record: RecordSet): boolean {
   const layer = record.layer, p = record.property;
-  check(p.matchName !== "ADBE Vector Position",
-    "Shape group Position uses group coordinates. Select the layer's Transform > Position");
-  if (p.matchName !== "ADBE Position") {
-    check(p.propertyValueType === PropertyValueType.OneD, "Select a scalar or the layer's Transform > Position");
+  const name = getter(record, "matchName", () => p.matchName);
+  if (name === "ADBE Vector Position") {
+    for (let d = getter(record, "propertyDepth", () => p.propertyDepth) - 1; d > 0; d--) {
+      record.reads.push("propertyGroup(" + d + ") · " + field(() => p.propertyGroup(d).matchName));
+    }
+    throw "Shape group Position uses group coordinates. Select the layer's Transform > Position";
+  }
+  const type = nativeRead(record, "propertyValueType", "Cannot identify the property type",
+    () => p.propertyValueType, typeName);
+  if (name !== "ADBE Position") {
+    supported(type === "OneD", "Select a scalar or the layer's Transform > Position");
     return false;
   }
-  check(p.propertyDepth === 2 && nativeRead(record, "propertyGroup(1)", "Cannot verify the Position group",
+  supported(getter(record, "propertyDepth", () => p.propertyDepth) === 2 &&
+    nativeRead(record, "propertyGroup(1)", "Cannot verify the Position group",
     () => p.propertyGroup(1), group => {
-      const name = group.matchName;
-      check(typeof name === "string" && !!name, "unexpected matchName " + typeof name);
-      return name;
+      const matchName = group.matchName;
+      check(typeof matchName === "string" && !!matchName, "unexpected matchName " + typeof matchName);
+      return matchName;
     }) === "ADBE Transform Group",
     "Position must belong to the layer's own Transform group");
-  const threeD = (layer as AVLayer).threeDLayer;
-  check(threeD !== true, "3D layer Position is unsupported. Select a 2D layer");
+  const threeD = getter(record, "threeDLayer", () => (layer as AVLayer).threeDLayer);
+  record.reads.push("threeDLayer = " + threeD);
+  supported(threeD !== true, "3D layer Position is unsupported. Select a 2D layer");
   check(threeD === false, "Cannot verify that the Position layer is 2D");
-  check(p.isSeparationLeader === true && p.dimensionsSeparated === false,
+  record.reads.push("isSeparationFollower = " + field(() => p.isSeparationFollower));
+  supported(getter(record, "isSeparationLeader", () => p.isSeparationLeader) === true &&
+    getter(record, "dimensionsSeparated", () => p.dimensionsSeparated) === false,
     "Combined Position required. Select a separate scalar axis or rejoin dimensions");
-  check(p.isSpatial === true && (p.propertyValueType === PropertyValueType.TwoD_SPATIAL ||
-    p.propertyValueType === PropertyValueType.ThreeD_SPATIAL), "Layer Position must have a spatial value type");
+  supported(getter(record, "isSpatial", () => p.isSpatial) === true &&
+    (type === "TwoD_SPATIAL" || type === "ThreeD_SPATIAL"), "Layer Position must have a spatial value type");
   return true;
 }
 
@@ -190,63 +238,100 @@ function copyValue(value: unknown, spatial: boolean): Sample["value"] {
   }
   throw new Error(spatial ? "unexpected Position components" : "unexpected scalar value");
 }
+function readRoving(record: RecordSet, i: number) {
+  return keyRead(record, i, "keyRoving", () => record.property.keyRoving(i), flag);
+}
+
+function readSample(record: RecordSet, i: number, spatial: boolean): Sample {
+  const p = record.property;
+  const time = keyRead(record, i, "keyTime", () => p.keyTime(i), t => {
+    check(valid(t), "unexpected key time");
+    return t;
+  });
+  const value = keyRead(record, i, "keyValue", () => p.keyValue(i), v => copyValue(v, spatial));
+  const curvedIn = spatial && tangent(record, i, true);
+  const curvedOut = spatial && tangent(record, i, false);
+  const s = state(record, i);
+  record.states.push(s);
+  record.reads.push("K" + i + " at " + time + " s · " +
+    (typeof value === "number" ? "1 component" : value.length + " components") +
+    " · Temporal in/out = " + interpolation(s.incoming) + "/" + interpolation(s.outgoing) +
+    (spatial ? " · roving = false" : ""));
+  return { index: i, time, value,
+    holdIn: s.incoming === KeyframeInterpolationType.HOLD,
+    holdOut: s.outgoing === KeyframeInterpolationType.HOLD,
+    curvedIn, curvedOut };
+}
+
 function readKeys(record: RecordSet): Sample[] {
   const p = record.property;
   const keys: Sample[] = [];
-  check(!record.layer.locked && p.canVaryOverTime, "Locked or unkeyable");
-  check(readExpression(p) === "", "Existing or unreadable expression");
+  supported(getter(record, "layer.locked", () => record.layer.locked) === false &&
+    getter(record, "canVaryOverTime", () => p.canVaryOverTime) === true, "Locked or unkeyable");
+  supported(nativeRead(record, "expression", "Cannot verify expression state",
+    () => p.expression, text => {
+      check(typeof text === "string", "unexpected expression state");
+      return text === "";
+    }) === true, "Existing or unreadable expression");
   const spatial = layerPosition(record);
-  check(p.isInterpolationTypeValid(KeyframeInterpolationType.BEZIER), "Bezier unavailable");
+  const bezier = nativeRead(record, "KeyframeInterpolationType.BEZIER", "Bezier unavailable",
+    () => KeyframeInterpolationType.BEZIER, value => value)!;
+  supported(nativeRead(record, "isInterpolationTypeValid(BEZIER)", "Cannot verify Bezier support",
+    () => p.isInterpolationTypeValid(bezier), flag) === true, "Bezier unavailable");
   if (spatial) {
     for (let j = 1; j <= record.total; j++) {
-      check(!keyRead(record, j, "keyRoving", () => p.keyRoving(j), flag), "Roving keys");
+      supported(!readRoving(record, j), "Roving keys");
     }
   }
   for (let k = 0; k < record.indices.length; k++) {
     const i = record.indices[k];
     check(valid(i) && i >= 1 && i <= record.total && Math.floor(i) === i, "Invalid key index");
-    const time = keyRead(record, i, "keyTime",
-      () => p.keyTime(i), t => {
-        check(valid(t), "unexpected key time");
-        return t;
-      });
-    check(!k || (i > keys[k - 1].index && time > keys[k - 1].time), "Invalid key order");
-    const value = keyRead(record, i, "keyValue",
-      () => p.keyValue(i), v => copyValue(v, spatial));
-    const curvedIn = spatial && tangent(record, i, true);
-    const curvedOut = spatial && tangent(record, i, false);
-    const s = state(record, i);
-    record.states.push(s);
-    keys.push({ index: i, time, value,
-      holdIn: s.incoming === KeyframeInterpolationType.HOLD,
-      holdOut: s.outgoing === KeyframeInterpolationType.HOLD,
-      curvedIn, curvedOut });
+    const sample = readSample(record, i, spatial);
+    if (k > 0) {
+      const previous = keys[k - 1];
+      check(i > previous.index && sample.time > previous.time, "Invalid key order");
+    }
+    keys.push(sample);
   }
   return keys;
 }
 
+function selectionRead<T>(label: string, read: () => T): T {
+  try {
+    const result = read();
+    check(result !== undefined && result !== null, "Missing " + label);
+    return result;
+  } catch (error) {
+    throw new Error("capture · " + label + " · " + errorText(error));
+  }
+}
+
 function capture(): Snapshot {
-  const comp = app.project.activeItem;
+  const comp = selectionRead("activeItem", () => app.project.activeItem);
   if (!(comp instanceof CompItem)) throw new Error("Open a composition first");
   const records: RecordSet[] = [];
   const targets: Target[] = [];
-  const layers = comp.selectedLayers;
+  const layers = selectionRead("selectedLayers", () => comp.selectedLayers);
   for (let l = 0; l < layers.length; l++) {
     const layer = layers[l];
-    const props = layer.selectedProperties;
+    const props = selectionRead("selectedProperties", () => layer.selectedProperties);
     for (let j = 0; j < props.length; j++) {
-      if (props[j].propertyType !== PropertyType.PROPERTY) continue;
       const p = props[j] as Property;
-      const indices = p.selectedKeys.slice(0).sort((a, b) => a - b);
-      const record: RecordSet = { layer, property: p, indices, total: p.numKeys, states: [], geometry: [],
-        reads: [], failed: false };
-      const target: Target = { label: layer.name + " / " + p.name, keys: [], count: indices.length, refusal: "" };
+      if (selectionRead("propertyType", () => p.propertyType) !== PropertyType.PROPERTY) continue;
+      const indices = selectionRead("selectedKeys", () => p.selectedKeys.slice(0).sort((a, b) => a - b));
+      const total = selectionRead("numKeys", () => p.numKeys);
+      check(valid(total) && total >= indices.length && Math.floor(total) === total, "Invalid numKeys");
+      const record: RecordSet = { layer, property: p, indices, total, states: [], geometry: [],
+        reads: ["Selected keys = " + indices.length + " of " + total], failed: false };
+      const target: Target = { label: field(() => layer.name) + " / " + field(() => p.name),
+        keys: [], count: indices.length, refusal: "" };
       if (indices.length) {
         try { target.keys = readKeys(record); }
         catch (e) {
-          target.refusal = String(e).replace(/^Error:\s*/, "");
-          if (record.failed) target.readFailed = true;
-          else record.reads.push("readKeys · " + target.refusal);
+          const reason = errorText(e, false);
+          target.refusal = reason.replace(/^Error:\s*/, "");
+          if (record.failed || typeof e !== "string") target.readFailed = true;
+          if (!record.failed) record.reads.push("readKeys · " + errorText(e));
         }
       }
       records.push(record);
@@ -271,7 +356,7 @@ function typeName(type: PropertyValueType): string {
   if (type === PropertyValueType.ThreeD) return "ThreeD";
   if (type === PropertyValueType.TwoD_SPATIAL) return "TwoD_SPATIAL";
   if (type === PropertyValueType.ThreeD_SPATIAL) return "ThreeD_SPATIAL";
-  return String(type);
+  return "unknown";
 }
 
 function interpolation(type: KeyframeInterpolationType): string {
@@ -282,44 +367,8 @@ function interpolation(type: KeyframeInterpolationType): string {
 }
 
 function describe(record: RecordSet): string {
-  const p = record.property, layer = record.layer;
-  const lines = [
-    field(() => layer.name) + " [" + field(() => layer.matchName) + "]",
-    "threeDLayer = " + field(() => (layer as AVLayer).threeDLayer),
-    "Groups = " + field(() => {
-      const groups: string[] = [];
-      for (let d = p.propertyDepth - 1; d > 0; d--) {
-        const group = p.propertyGroup(d);
-        groups.push(group ? group.name + " [" + group.matchName + "]" : String(group));
-      }
-      return groups.join(" > ");
-    }),
-    field(() => p.name) + " [" + field(() => p.matchName) + "]",
-    "propertyValueType = " + field(() => typeName(p.propertyValueType)),
-    "isSpatial = " + field(() => p.isSpatial),
-    "isSeparationLeader = " + field(() => p.isSeparationLeader) +
-      ", follower = " + field(() => p.isSeparationFollower) +
-      ", dimensionsSeparated = " + field(() => p.isSeparationLeader ? p.dimensionsSeparated : "n/a"),
-    "Selected keys = " + record.indices.length + " of " + record.total,
-  ];
-  for (let k = 0; k < record.indices.length; k++) {
-    const i = record.indices[k];
-    lines.push("K" + i + " at " + field(() => p.keyTime(i)) + " s · " + field(() => {
-      const v = p.keyValue(i) as unknown;
-      if (typeof v === "number") return "1 component [" + v + "]";
-      if (!(v instanceof Array)) return "non-numeric";
-      for (let j = 0; j < v.length; j++) if (typeof v[j] !== "number") return "non-numeric";
-      return v.length + " components [" + v.join(", ") + "]";
-    }));
-    lines.push("Temporal in/out = " + field(() => interpolation(p.keyInInterpolationType(i))) +
-      "/" + field(() => interpolation(p.keyOutInterpolationType(i))) +
-      ", auto = " + field(() => p.keyTemporalAutoBezier(i)) +
-      ", continuous = " + field(() => p.keyTemporalContinuous(i)));
-    if (field(() => p.isSpatial) === "true") {
-      lines.push("roving = " + field(() => p.keyRoving(i)));
-    }
-  }
-  return lines.concat(record.reads).join("\n");
+  return field(() => record.layer.name) + " [" + field(() => record.layer.matchName) + "] / " +
+    field(() => record.property.name) + "\n" + record.reads.join("\n");
 }
 
 // Keep host objects on the host. A ticket authorizes only this exact read.
@@ -357,6 +406,12 @@ function write(p: Property, s: State) {
     const only = (s.left || s.right)!;
     p.setTemporalEaseAtKey(s.index, [new KeyframeEase(only.speed, only.influence)]);
   }
+  // Ease setters can promote both sides. Reassert the snapshot's independent handles.
+  if (p.keyInInterpolationType(s.index) !== s.incoming || p.keyOutInterpolationType(s.index) !== s.outgoing) {
+    p.setInterpolationTypeAtKey(s.index, s.incoming, s.outgoing);
+  }
+  if (p.keyTemporalAutoBezier(s.index)) p.setTemporalAutoBezierAtKey(s.index, false);
+  if (p.keyTemporalContinuous(s.index)) p.setTemporalContinuousAtKey(s.index, false);
 }
 function close(a: EaseSide | null, b: EaseSide | null) {
   if (!a || !b) return a === b;
@@ -368,7 +423,10 @@ function matches(actual: State, s: State) {
     close(actual.left, s.left) && close(actual.right, s.right);
 }
 function verify(record: RecordSet, s: State) {
-  check(matches(state(record, s.index), s), "Temporal readback mismatch at K" + s.index);
+  const actual = state(record, s.index);
+  const prefix = "Temporal readback mismatch at K" + s.index;
+  check(actual.incoming === s.incoming && close(actual.left, s.left), prefix + " incoming");
+  check(actual.outgoing === s.outgoing && close(actual.right, s.right), prefix + " outgoing");
 }
 
 export function applyEasing(curve: Bezier, mode: Mode, ticket: number): ApplyEasingResult {
@@ -376,6 +434,9 @@ export function applyEasing(curve: Bezier, mode: Mode, ticket: number): ApplyEas
   inspected = null;
   const changed = { applied: 0, message: "Selection changed. Refresh and review before applying." };
   if (!previous || ticket !== serial) return changed;
+  for (let i = 0; i < previous.targets.length; i++) {
+    if (previous.targets[i].readFailed) return { applied: 0, message: previous.targets[i].refusal };
+  }
   const edits: Edit[] = [];
   let skipped = "";
   let current: Snapshot;
@@ -415,7 +476,7 @@ export function applyEasing(curve: Bezier, mode: Mode, ticket: number): ApplyEas
       }
     }
   } catch (e) {
-    return { applied: 0, message: "Unable to plan. " + String(e) };
+    return { applied: 0, message: "Unable to plan. " + errorText(e) };
   }
   let attempted = 0;
   app.beginUndoGroup("H-Toolbelt: Apply Easing");
@@ -437,7 +498,7 @@ export function applyEasing(curve: Bezier, mode: Mode, ticket: number): ApplyEas
       for (let i = 0; i < attempted; i++) verify(edits[i].record, edits[i].before);
       if (!sameScope(current, capture())) restored = false;
     } catch (e) { restored = false; }
-    return { applied: 0, message: (restored ? "Restored temporal settings. " : "Possible partial edit. Use Undo. ") + String(error) };
+    return { applied: 0, message: (restored ? "Restored temporal settings. " : "Possible partial edit. Use Undo. ") + errorText(error) };
   } finally {
     app.endUndoGroup();
   }

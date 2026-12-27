@@ -87,3 +87,29 @@ keeps independent endpoint rates and may have a velocity jump.
 
 Native handle constraints and precision still require an AE check. Avoid
 repeating an edit with an unknown outcome. See [limitations](../LIMITATIONS.md).
+
+## Verify combined Position in After Effects 27.0.1
+
+With After Effects closed, run `.\scripts\validate-easing.ps1` from the
+checkout in PowerShell. It runs the project tests and type checks, debug
+smoke, distribution and ES3 checks, and a simulated Position edit against
+both generated builds. Record the printed `HTB-` identifier. The ID covers
+the easing, bridge and compiler inputs. It does not prove native behavior.
+
+1. Open After Effects normally and open H-Toolbelt. Use an empty, unsaved
+   project. Run `scripts/verify-position.jsx` through File → Scripts → Run
+   Script File. Keep the test palette open. It creates a disposable shape
+   layer with three linear Position keys and selects K1 and K2.
+2. In Motion → Easing, select Each segment and Quad In-Out, then Refresh.
+   Expect two keys, one eligible segment and one group. Check both UI and
+   Host in Selection diagnostics against the printed ID. Stop on a mismatch,
+   refusal or error. Record the IDs, message and last diagnostic lines.
+3. Click Apply easing once in the panel. Click **Check panel Apply** in
+   the palette. It expects Bezier speed 0 and influence 45 on K1 outgoing
+   and K2 incoming. It compares the other sides, K3, selection, labels,
+   flags, times, components and spatial tangents with the initial snapshot.
+4. Use Edit → Undo once in After Effects, then click **Check one Undo**.
+   Copy the results from the palette. When script file writes are already
+   enabled and the local diagnostics folder exists, the script also appends
+   the summary to `LOCAL_DIAGNOSTICS/P21-FIX3-native.txt`. Leave preferences
+   unchanged. Do not save the disposable project.

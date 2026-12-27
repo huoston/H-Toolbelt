@@ -272,6 +272,76 @@ it("rejects a changed exterior ease before writing", () => {
   expectNoWrites(p, host);
 });
 
+it("traces the original host getter failure once and blocks other targets", () => {
+  const p = position(), other = property(), host = fixture(other, p);
+  const getter = vi.fn(() => { throw {
+    name: "TypeError", message: "undefined is not an object", line: 419,
+    fileName: "C:\\private\\index.js", stack: "readPosition(secret)",
+    toString() { throw new Error("secondary failure"); },
+  }; });
+  Object.defineProperty(p, "dimensionsSeparated", { get: getter });
+  const read = inspectEasing();
+  expect(read.diagnostics[1]).toContain("dimensionsSeparated · call threw TypeError: undefined is not an object · index.js · line 419 > readPosition");
+  expect(read.diagnostics[1]).not.toMatch(/private|secret|secondary/);
+  expect(planEasing(read.targets, quad, "each").segments).toBe(0);
+  expect(applyEasing(quad, "each", read.ticket).applied).toBe(0);
+  expect(getter).toHaveBeenCalledTimes(1);
+  expectNoWrites(p, host);
+  expectNoWrites(other, host);
+});
+
+it("keeps the actual operation when exception metadata is unreadable", () => {
+  const p = position(), host = fixture(p);
+  p.isInterpolationTypeValid = () => { throw {
+    name: "TypeError", message: "native call",
+    get fileName() { throw new Error(); }, get stack() { throw new Error(); },
+  }; };
+  const read = inspectEasing();
+  expect(read.diagnostics[0]).toContain("isInterpolationTypeValid(BEZIER) · call threw TypeError: native call");
+  expect(applyEasing(quad, "each", read.ticket).applied).toBe(0);
+  expectNoWrites(p, host);
+});
+
+it("keeps the first read of the three-component pair including K3 roving", () => {
+  const p = property(true, 0, 3);
+  p.selectedKeys = [1,2];
+  p.keyTime = vi.fn(i => (i - 1) * 2.002002002002);
+  p.values = [[238.5,211.5,0],[1310.5,211.5,0],[1560,211.5,0]];
+  const host = fixture(p);
+  const read = inspectEasing();
+  expect(p.keyTime).toHaveBeenCalledTimes(2);
+  for (const name of ["keyRoving(3)", "keyValue(2)", "K1 out · keyOutInterpolationType(1)",
+    "K2 in · keyInTemporalEase(2)", "keyTemporalContinuous(2)"]) {
+    expect(read.diagnostics[0]).toContain(name + " · returned");
+  }
+  expect(planEasing(read.targets, quad, "each").segments).toBe(1);
+  expectNoWrites(p, host);
+});
+
+it("restores mixed interpolation and independent flags after ease setter side effects", () => {
+  const p = position(), host = fixture(p);
+  const before = structuredClone(p.states);
+  const auto = new Set<number>(), linked = new Set<number>();
+  Object.assign(p, {
+    keyTemporalAutoBezier: (i: number) => auto.has(i),
+    keyTemporalContinuous: (i: number) => linked.has(i),
+    setTemporalAutoBezierAtKey: (i: number, value: boolean) => { if (!value) auto.delete(i); },
+    setTemporalContinuousAtKey: (i: number, value: boolean) => { if (!value) linked.delete(i); },
+  });
+  p.setTemporalEaseAtKey.mockImplementation((i, [left], [right] = [left]) => {
+    Object.assign(p.states[i-1], { incoming: 2, outgoing: 2, left, right });
+    auto.add(i);
+    linked.add(i);
+  });
+  expect(applyEasing(quad, "each", inspectEasing().ticket).applied).toBe(2);
+  expect(p.states[0]).toMatchObject({ incoming: 1, left: before[0].left, outgoing: 2 });
+  expect(p.states[1]).toMatchObject({ incoming: 2, right: before[1].right, outgoing: 1 });
+  expect(p.states[2]).toEqual(before[2]);
+  expect(auto.size + linked.size).toBe(0);
+  expect(host.beginUndoGroup).toHaveBeenCalledTimes(1);
+  expect(host.endUndoGroup).toHaveBeenCalledTimes(1);
+});
+
 it("restores both selected Position keys after a failed write and verifies the exterior side", () => {
   const p = position(), host = fixture(p);
   const before = structuredClone(p.states);
