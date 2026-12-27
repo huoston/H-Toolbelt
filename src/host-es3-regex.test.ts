@@ -12,7 +12,6 @@
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it } from "vitest";
 
@@ -41,7 +40,8 @@ const fixtures = [
 ];
 
 it.each(fixtures)("$label", ({ source, rejected }) => {
-  const root = mkdtempSync(join(tmpdir(), "htb-es3-regex-"));
+  mkdirSync("LOCAL_DIAGNOSTICS", { recursive: true });
+  const root = mkdtempSync(resolve("LOCAL_DIAGNOSTICS", "htb-es3-regex-"));
   try {
     const bundle = join(root, "dist", "cep", "jsx");
     mkdirSync(bundle, { recursive: true });

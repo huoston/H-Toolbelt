@@ -1,56 +1,66 @@
 /**
- * H-Toolbelt — checked expression writes for Dynamics, Loops and Clear.
  * Author: Dr. Huoston Rodrigues
  * Website: https://huoston.art/
  * Email: hello@huoston.art
  * Version: 0.2.0
  * Created: 2026-12-13
- * Modified: 2026-12-13
+ * Modified: 2026-12-27
  * License: GPL-3.0-or-later
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-export const readExpression = (p: Property): string | null => {
-  try {
-    const value = p.expression;
-    return typeof value === "string" ? value : null;
-  } catch (e) {
-    return null;
-  }
-};
+export interface ExpressionState {
+  text: string;
+  enabled: boolean;
+}
 
-// AE may normalize line endings. Do not discard other differences.
-const matches = (p: Property, text: string, enabled: boolean): boolean => {
+export function readExpression(p: Property): ExpressionState | null {
+  try {
+    const text = p.expression;
+    const enabled = p.expressionEnabled;
+    if (typeof text === "string" && typeof enabled === "boolean") return { text, enabled };
+  } catch (e) {
+    // Neither field can be inferred from the other.
+  }
+  return null;
+}
+
+export function matches(p: Property, expected: ExpressionState): boolean {
   const actual = readExpression(p);
-  return actual !== null && actual.replace(/\r\n?/g, "\n") === text.replace(/\r\n?/g, "\n") &&
-    p.expressionEnabled === enabled;
-};
+  return !!actual && actual.enabled === expected.enabled &&
+    actual.text.replace(/\r\n?/g, "\n") === expected.text.replace(/\r\n?/g, "\n");
+}
 
-/** Check immediate assignment only. Playback still needs native verification. */
-export const writeExpression = (p: Property, before: string, next: string): string | null => {
-  let enabled: boolean;
+export function restore(p: Property, before: ExpressionState): boolean {
   try {
-    enabled = p.expressionEnabled;
-    if (typeof enabled !== "boolean" || readExpression(p) !== before) {
-      return "Expression changed or unreadable";
+    if (matches(p, before)) return true;
+    try {
+      p.expression = before.text;
+    } catch (e) {
+      // A native setter may throw after restoring the text.
     }
+    if (p.expression === before.text && p.expressionEnabled !== before.enabled) p.expressionEnabled = before.enabled;
+    return matches(p, before);
   } catch (e) {
-    return "Could not read expression state";
+    return false;
   }
+}
+
+export function verify(p: Property, next: string): void {
+  if (!matches(p, { text: next, enabled: next !== "" }) || (next && p.expressionError !== "")) {
+    throw new Error("Expression failed verification");
+  }
+}
+
+// Clear all is an independent, best-effort operation, including external text.
+export function clearExpression(p: Property, before: ExpressionState): string | null {
+  if (!matches(p, before)) return "Expression changed or unreadable";
   try {
-    p.expression = next;
-    if (matches(p, next, next !== "") && (next === "" || !p.expressionError)) return null;
+    p.expression = "";
+    verify(p, "");
+    return null;
   } catch (e) {
-    // Some setters can throw after changing the property.
+    return restore(p, before) ? "Expression write failed, original preserved" :
+      "Possible partial expression edit. Use Undo";
   }
-  try {
-    if (!matches(p, before, enabled)) {
-      p.expression = before;
-      if (p.expressionEnabled !== enabled) p.expressionEnabled = enabled;
-    }
-    if (matches(p, before, enabled)) return "Expression write failed, original preserved";
-  } catch (e) {
-    // Recovery could not be verified.
-  }
-  return "Possible partial expression edit. Use Undo";
-};
+}

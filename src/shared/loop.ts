@@ -27,7 +27,7 @@
  * Email: hello@huoston.art
  * Version: 0.2.0
  * Created: 2026-07-28
- * Modified: 2026-11-05
+ * Modified: 2026-12-27
  * License: GPL-3.0-or-later
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -153,7 +153,7 @@ const MAX_KEYFRAME_COUNT = 1000;
  * their expression. A fractional count is floored rather than rejected, since
  * `loopOut("cycle", 2.7)` is not something the user can have meant.
  */
-const normalizeCount = (n: number): number => {
+export const normalizeCount = (n: number): number => {
   if (typeof n !== "number" || !isFinite(n) || n <= 0) return 0;
   if (n > MAX_KEYFRAME_COUNT) return MAX_KEYFRAME_COUNT;
   return Math.floor(n);

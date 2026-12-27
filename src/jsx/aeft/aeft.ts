@@ -20,14 +20,14 @@ import {
 export { setAnchorPoint, setLayerAnchor, setShapeGroupAnchor };
 import { sequenceLayers } from "./sequence";
 export { sequenceLayers };
-import { applyExpression, clearExpressions } from "./expressions";
-export { applyExpression, clearExpressions };
+import { applyExpression, clearExpressions, inspectComposer, removeDynamics } from "./expressions";
+export { applyExpression, clearExpressions, inspectComposer, removeDynamics };
 import { cleanAll, removeArtboardRect, removeEmptyGroups } from "./shape";
 export { cleanAll, removeArtboardRect, removeEmptyGroups };
 import { alignLayers, distributeLayers } from "./align";
 export { alignLayers, distributeLayers };
-import { applyLoop } from "./loop";
-export { applyLoop };
+import { applyLoop, removeLoop } from "./loop";
+export { applyLoop, removeLoop };
 
 export const helloWorld = () => {
   alert("Hello from After Effects!");
