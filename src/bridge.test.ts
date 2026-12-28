@@ -9,6 +9,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 import { runInNewContext } from "node:vm";
+import { readFileSync } from "node:fs";
+import { PENNER_PRESETS } from "./shared/penner";
+import { toolResult } from "./js/main/toolResult";
 import { afterEach, expect, it, vi } from "vitest";
 import { buildInfo, csi, evalTS, initBolt } from "./js/lib/utils/bolt";
 import { runAnchor } from "./js/main/tools/anchorAction";
@@ -96,6 +99,7 @@ it("requires a fresh matching host and checks it again before Apply", async () =
     hostBuild: () => "HTB-test",
     inspectEasing: vi.fn(() => ({ ticket: 1, diagnostics: [], targets: [] })),
     applyEasing: vi.fn(),
+    applyPenner: vi.fn(),
   };
   engine[namespace] = api;
   engine.evalFile = () => {};
@@ -114,6 +118,10 @@ it("requires a fresh matching host and checks it again before Apply", async () =
     message: expect.stringContaining("Host changed"),
   });
   expect(api.applyEasing).not.toHaveBeenCalled();
+  await expect(evalTS("applyPenner", "back-out")).rejects.toMatchObject({
+    message: expect.stringContaining("Host changed"),
+  });
+  expect(api.applyPenner).not.toHaveBeenCalled();
   initBolt(false);
   await expect(evalTS("inspectEasing")).rejects.toThrow("HTB-other");
 });
@@ -129,20 +137,54 @@ it("routes composer inspection, edits and stage removal through the typed host b
     propertyType: 1, propertyValueType: 1, canSetExpression: true, expressionEnabled: false,
     expressionError: "", text: "", numKeys: 2, keyTime: (i: number) => i,
     valueAtTime: (time: number) => time,
+    keyValue: (i: number) => i, keyInInterpolationType: () => 6613, keyOutInterpolationType: () => 6613,
     get expression() { return this.text; },
     set expression(value: string) { this.text = value; this.expressionEnabled = !!value; },
   };
   vi.stubGlobal("CompItem", CompItem);
   vi.stubGlobal("PropertyType", { PROPERTY: 1 });
   vi.stubGlobal("PropertyValueType", { OneD: 1 });
+  vi.stubGlobal("KeyframeInterpolationType", { BEZIER: 6613, HOLD: 6614, LINEAR: 6612 });
   vi.stubGlobal("app", { project: { activeItem: new CompItem() }, beginUndoGroup() {}, endUndoGroup() {} });
   engine.evalFile = () => { engine[namespace] = api; };
   initBolt(false);
   expect(await evalTS("inspectComposer")).toBe("No managed stage");
+  for (const p of PENNER_PRESETS) {
+    expect((await evalTS("applyPenner", p.id)).applied).toBe(1);
+    expect(await evalTS("inspectComposer")).toBe("Penner (" + p.label + ")");
+  }
+  expect((await evalTS("applyPenner", "back-in")).applied).toBe(1);
   expect((await evalTS("applyLoop", "continue", "out")).applied).toBe(1);
   expect((await evalTS("applyExpression", "elastic", .12, 2, 4)).applied).toBe(1);
-  expect(await evalTS("inspectComposer")).toMatch(/Elastic Medium.*Continue out/);
+  expect(await evalTS("inspectComposer")).toMatch(/Back In.*Elastic Medium.*Continue out/);
+  expect((await evalTS("removePenner")).applied).toBe(1);
   expect((await evalTS("removeDynamics")).applied).toBe(1);
   expect((await evalTS("removeLoop")).applied).toBe(1);
   expect(prop.expression).toBe("");
+});
+
+it("waits for the Penner callback and rejects malformed edit results", async () => {
+  vi.useFakeTimers();
+  anchorPanel();
+  const report = vi.fn();
+  let reply!: (value: string) => void;
+  const bridge = vi.spyOn(csi, "evalScript").mockImplementationOnce((_, callback) => { reply = callback; });
+  const pending = toolResult(evalTS("applyPenner", "bounce-out"), report);
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(report).toHaveBeenCalledWith(expect.stringContaining("Outcome unknown"));
+  expect(bridge).toHaveBeenCalledTimes(1);
+  reply('{"applied":1}');
+  await expect(pending).rejects.toThrow("Invalid host response");
+});
+
+it("keeps mode, preset and selection changes separate from explicit Composer edits", () => {
+  const panel = readFileSync("src/js/main/tools/ExpressionsPanel.svelte", "utf8");
+  expect(panel.match(/evalTS\("applyPenner"/g)).toHaveLength(1);
+  expect(panel).toContain('apply={() => between ? evalTS("applyPenner", curve.id)');
+  expect(panel).not.toMatch(/\$effect|onchange|onMount/);
+  expect(panel).toContain("penner(curve.id, i / 240)");
+  const actions = readFileSync("src/js/main/tools/ComposerActions.svelte", "utf8");
+  expect(actions).toContain("apply={() => run(apply)}");
+  expect(actions).toContain("if (!active || editing) return");
+  expect(actions).toContain("if (request === revision) feedback");
 });

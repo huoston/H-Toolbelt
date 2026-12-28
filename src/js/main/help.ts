@@ -53,16 +53,16 @@ export const HELP: {
 
   dynamics: {
     summary:
-      "Adds a bounce or an elastic wobble after each keyframe. It is an expression, scaled by the speed the property arrives with.",
+      "Use Penner between keys or add a velocity-driven response after each key.",
     steps: [
       "In the timeline, select an animated property by its name (for example Position), with two or more keyframes.",
-      "Make sure the keyframes are reached at speed: Linear, or an In curve from Easings.",
-      "Choose Bounce or Elastic and Soft, Medium or Hard. Click Apply dynamics.",
+      "Between keyframes previews Back, Elastic or Bounce. Choose a direction and click Apply Penner for every interval.",
+      "After keyframes uses native arrival speed. Choose Bounce or Elastic and an intensity, then click Apply dynamics.",
     ],
     notes: [
       "If every keyframe is reached with an eased arrival (Easy Ease, any Out or In-Out curve), there is no speed left to bounce with and the property is skipped with a message. If only some are, it applies and says how many arrivals will not bounce. Very short segments (for Easy Ease, under about 9 frames) still keep a little speed, so they bounce weakly instead of being skipped.",
-      "The bounce happens after the keyframe: play or scrub past it to see it.",
-      "Apply or remove Dynamics independently of Loop. Refresh to inspect the selected properties.",
+      "Penner works with Easy Ease. Hold intervals, curved paths, automatic spatial handles and roving keys are skipped.",
+      "Apply or remove Penner, Dynamics and Loop independently. Refresh to inspect the selected properties.",
       "Clear all expressions removes every expression on the selected properties, including ones you wrote yourself.",
     ],
   },
@@ -106,12 +106,12 @@ export const HELP: {
       },
       {
         term: "Continue",
-        text: "Keeps moving forever at the speed of the last keyframe (Out) or the first (In). That keyframe must not be eased; otherwise there is no speed to continue and the property is skipped with a message.",
+        text: "Extrapolates from the last key (Out) or first key (In). The active base, including Penner, must have enough endpoint speed.",
       },
     ],
     notes: [
       "Out changes nothing before the last keyframe; In changes nothing after the first.",
-      "Apply or remove Loop independently of Dynamics. Clear all expressions also deletes hand-written expressions.",
+      "Apply or remove Loop independently of Penner and Dynamics. Clear all expressions also deletes hand-written expressions.",
     ],
   },
 

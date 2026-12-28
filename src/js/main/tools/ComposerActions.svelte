@@ -4,7 +4,7 @@
   Email: hello@huoston.art
   Version: 0.2.0
   Created: 2026-12-27
-  Modified: 2026-12-27
+  Modified: 2026-12-28
   License: GPL-3.0-or-later
   SPDX-License-Identifier: GPL-3.0-or-later
 -->
@@ -19,7 +19,7 @@
 
   let { active, stage, apply, busy = $bindable(false) }: {
     active: boolean;
-    stage: "Dynamics" | "Loop";
+    stage: "Dynamics" | "Penner" | "Loop";
     apply: () => Promise<{ applied: number; message: string }>;
     busy: boolean;
   } = $props();
@@ -29,6 +29,13 @@
   let revision = 0;
   let history = "";
   let failed = false;
+  const labels = { Dynamics: "Apply dynamics", Penner: "Apply Penner", Loop: "Apply loop" };
+
+  function remove() {
+    if (stage === "Penner") return evalTS("removePenner");
+    if (stage === "Dynamics") return evalTS("removeDynamics");
+    return evalTS("removeLoop");
+  }
 
   function invalidate() {
     revision++;
@@ -48,6 +55,7 @@
     failed = false;
     try {
       const current = await evalTS("inspectComposer");
+      if (typeof current !== "string" || !current.trim()) throw new Error("Invalid inspection");
       if (request === revision) feedback = previous + "Selection · " + current;
     } catch {
       if (request === revision) {
@@ -102,9 +110,8 @@
   }
 </script>
 
-<ActionBar label={stage === "Dynamics" ? "Apply dynamics" : "Apply loop"}
+<ActionBar label={labels[stage]}
   apply={() => run(apply)}
-  remove={{ label: "Remove " + stage, run: () => run(() =>
-    stage === "Dynamics" ? evalTS("removeDynamics") : evalTS("removeLoop")) }}
+  remove={{ label: "Remove " + stage, run: () => run(remove) }}
   clear={() => run(() => evalTS("clearExpressions"))}
   refresh={() => refresh()} {busy} {feedback} {isError} />
