@@ -117,16 +117,17 @@ export const HELP: {
 
   anchor: {
     summary:
-      "Moves a layer's anchor point to one of nine points of its bounding box, without the layer moving on screen.",
+      "Click a grid point to move the anchor immediately on each eligible selected layer.",
     steps: [
-      "Select one or more layers, or shape groups inside shape layers (one group per layer).",
-      "Park the playhead on a frame where the layer looks right. Text and animated layers are measured at the current frame.",
-      "Choose one of the nine points and click Move anchor.",
+      "Select whole layer rows in the timeline. Selecting a group under Contents switches to group mode.",
+      "Park the playhead on the frame you want to measure.",
+      "Click one of the nine points or press Enter or Space on its button. One Undo reverses the batch.",
     ],
     notes: [
-      "Animated layers keep their motion path; rotation and scale then pivot around the new anchor.",
+      "Each layer uses its own bounds. The diagram is illustrative. Check the message for skipped targets.",
+      "Position compensation keeps static artwork in place. Animated Position keeps its path shape, key times and eases. Animated rotation or scale can change other frames.",
       "A shape group works when it is its layer's only top-level group, is not rotated or scaled to zero, and its transform is not animated.",
-      "Skipped with a message: an expression on Position, a keyframed Anchor Point, separated dimensions, 3D layers rotated in X or Y or with a non-zero Orientation, cameras and lights.",
+      "The tool skips enabled Position expressions, animated anchors, separated dimensions, 3D layers with X or Y rotation or nonzero Orientation, cameras, lights and unusable bounds.",
     ],
   },
 

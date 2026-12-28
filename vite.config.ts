@@ -44,6 +44,7 @@ for (const file of [
   "src/shared/align.ts", "src/shared/anchor.ts", "src/shared/path-bounds.ts",
   "src/jsx/aeft/align.ts", "src/jsx/aeft/align-groups.ts", "src/js/main/tools/AlignPanel.svelte",
   "src/js/main/tools/alignAction.ts", "src/js/main/toolResult.ts",
+  "src/js/main/tools/AnchorPanel.svelte", "src/js/main/tools/anchorAction.ts", "src/jsx/aeft/anchor.ts",
   "src/shared/expression-composer.ts", "src/shared/arrival.ts", "src/shared/dynamics.ts",
   "src/shared/expressions.ts", "src/shared/loop.ts", "src/jsx/aeft/expression-write.ts",
   "src/jsx/aeft/expressions.ts", "src/jsx/aeft/loop.ts", "src/js/main/ActionBar.svelte",
