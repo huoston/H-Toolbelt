@@ -76,6 +76,12 @@ const REQUIRED_TOKENS = [
   '"Elastic Hard"',
   // Workspace and the typed selection bridge.
   "Sequencer",
+  "applyTiming",
+  "Frame-Rate Match",
+  "Snap-to-Frame",
+  "Time Reverse",
+  "Retime %",
+  "Hold Frames",
   "inspectEasing",
   "Pass through",
   "Apply dynamics",

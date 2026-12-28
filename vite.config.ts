@@ -51,6 +51,9 @@ for (const file of [
   "src/js/main/tools/ComposerActions.svelte", "src/js/main/tools/ExpressionsPanel.svelte",
   "src/js/main/tools/LoopPanel.svelte", "src/js/main/help.ts", "src/js/main/main.scss",
   "src/js/lib/utils/bolt.ts", "src/js/main/tools/EasingsPanel.svelte",
+  "src/shared/timing.ts", "src/jsx/aeft/timing.ts", "src/jsx/aeft/timing-keys.ts", "src/jsx/aeft/timing-rate.ts",
+  "src/js/main/registry.ts", "src/js/main/icons/icons.ts",
+  "src/js/main/tools/TimingPanel.svelte", "src/js/main/tools/timingAction.ts",
 ]) hash.update(readFileSync(file, "utf8").replace(/\r\n/g, "\n")).update("\0");
 const buildId = "HTB-" + hash.digest("hex").slice(0, 12);
 

@@ -19,7 +19,7 @@ The panel is organized into tabs, so this document is too.
 
 | Tab             | Shipped                                                         | Next up                                                       |
 | --------------- | --------------------------------------------------------------- | ------------------------------------------------------------- |
-| **Motion**      | Easings, Layer Sequencer, Dynamics *(built)*, Loops *(built)*   | Expression composer, easings between keyframes, Timing suite  |
+| **Motion**      | Easings, Layer Sequencer, Dynamics *(built)*, Loops *(built)*   | Timing native acceptance |
 | **Transform**   | Anchor Point, Align *(built)*                                   | Align: 3-D, parent, key layer                                 |
 | **Shapes**      | Shape Layer Magic v1 *(built, tab hidden)*                      | —                                                             |
 | **Compositing** | — *(tab not shown until its first tool)*                        | Grounding, Atmosphere, Depth                                  |
@@ -49,7 +49,7 @@ The panel is organized into tabs, so this document is too.
 - **Layer Sequencer**, the new name of Layer Sequencing.
 - **In-panel help** — a card on every section with steps and notes.
 
-### Awaiting native verification
+### Owner-confirmed in AE
 
 - **[Expression Composer](./docs/expression-composer.md)** combines Dynamics
   and Loop on one property. The [native gate](./docs/expression-composer-gate.md)
@@ -58,18 +58,15 @@ The panel is organized into tabs, so this document is too.
 - **[Penner easings](./docs/penner.md)** add Back, Elastic and Bounce in
   three directions to Dynamics → Between keyframes. The [manual gate](./docs/penner-gate.md)
   covers Composer v2, migration and playback for [issue #2](https://github.com/huoston/H-Toolbelt/issues/2).
+  On `HTB-52d4357ff3d0` the owner confirmed the short check. Back Out
+  returned the expected value, Cycle repeated it, removing Penner preserved
+  Loop and Undo worked. The extended matrix remains unconfirmed.
 
-### Planned
+### Implemented · native acceptance pending
 
-- **Timing suite.** Five small tools that share one idea — putting keyframes and
-  layers back on the frame grid:
-  - **Frame-Rate Match** — Posterize Time at the puppet's own frame rate, so live
-    footage and stop-motion sit at the same cadence. The stop-motion golden rule
-    is 12 fps.
-  - **Snap-to-Frame** — round sub-frame keyframes onto whole frames.
-  - **Time Reverse** — reverse a layer or a keyframe selection.
-  - **Retime %** — time-stretch by a percentage.
-  - **Hold Frames** — stepped interpolation on the selection.
+- **[Timing](./docs/timing.md)** — Frame-Rate Match applies Posterize Time
+  to whole layers. Snap-to-Frame, Time Reverse, Retime % and Hold Frames
+  edit explicitly selected keyframes. [Manual gate](./docs/timing-gate.md).
 
 ---
 
@@ -96,7 +93,10 @@ The panel is organized into tabs, so this document is too.
   moves. Still refused: an expression on position, a keyframed anchor, separated
   position dimensions, and rotated 3D.
 
-### Align v2 — awaiting native verification
+### Align v2 and direct Anchor actions · owner-confirmed in AE
+
+- The owner confirmed direct [Anchor actions](./docs/anchor-point.md) and
+  Align v2. These confirmations cover the tested workflows only.
 
 - [Direct actions](./docs/align.md) align and distribute whole layers or
   supported groups on one shape layer. Group measurements use path bounds
@@ -178,8 +178,7 @@ Making a subject belong to the plate it was placed on.
 
 ### Sync
 
-- **Frame-Rate Match** — the same Posterize Time tool listed under Timing. It
-  belongs to both and will be built once.
+- **Frame-Rate Match** lives in Motion → Timing.
 
 ### Dependency note
 
@@ -226,12 +225,10 @@ technique is its own change.
 1. **Tab shell** — done. Everything below needs somewhere to live that is not one
    long scroll.
 2. **Loop Creator** — done. It reused tested expression machinery.
-3. **Expression Composer** ([issue #1](https://github.com/huoston/H-Toolbelt/issues/1)) — implemented for Dynamics and Loop, pending native verification.
-4. **Penner easings between keyframes** ([issue #2](https://github.com/huoston/H-Toolbelt/issues/2)) — implemented as a Composer stage, pending native verification.
-5. **Frame-Rate Match** — one effect, one parameter; the smallest possible probe
-   of "apply an effect and verify it exists first".
-6. **The rest of the Timing suite** — keyframe arithmetic, no new AE surface.
-7. **Compositing: Grounding → Atmosphere → Depth** — in that order. Grounding
+3. **Expression Composer** ([issue #1](https://github.com/huoston/H-Toolbelt/issues/1)) — owner-confirmed in AE.
+4. **Penner easings between keyframes** ([issue #2](https://github.com/huoston/H-Toolbelt/issues/2)) — short native gate confirmed.
+5. **Timing** — five operations implemented, native acceptance pending.
+6. **Compositing: Grounding → Atmosphere → Depth** — in that order. Grounding
    pays off most and uses the fewest effects; Depth needs camera data and is the
    most fragile.
 
