@@ -79,6 +79,10 @@ const REQUIRED_TOKENS = [
   "inspectEasing",
   "Pass through",
   "Apply dynamics",
+  "inspectComposer",
+  "removeDynamics",
+  "removeLoop",
+  "Clear all expressions",
   // shared/loop — LOOP_TYPES / LOOP_DIRECTIONS ids, which are also the strings
   // baked into the generated expression text.
   '"pingpong"',

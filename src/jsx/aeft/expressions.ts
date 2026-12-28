@@ -1,382 +1,298 @@
 /**
- * One-Click Expression Effects — After Effects host side.
- *
- * Writes a generated bounce or elastic expression onto every selected property,
- * and clears expressions again. The text generation lives in the pure,
- * unit-tested `shared/expressions` module; this file is the AE plumbing plus the
- * guards.
- *
- * GUARD PHILOSOPHY, as in the other tools: refuse with a reason rather than
- * apply hopefully. Two refusals matter most. An existing expression is never
- * overwritten — it is hand-written work that no undo the user reaches for a day
- * later will bring back. And a property with fewer than two keyframes is refused
- * instead of decorated: these expressions scale the velocity going into the last
- * keyframe, so with nothing to measure they evaluate to a no-op that looks like
- * the tool silently failed.
- *
- * The same reasoning covers eased arrivals. The velocity these expressions scale
- * is sampled just before each keyframe, and after Easy Ease or an Out curve it is
- * close to zero. So each property is measured first, at the instant the expression
- * samples: all arrivals eased refuses the property, some eased applies and says how
- * many will not overshoot. The rule itself lives in `shared/arrival`.
- *
  * Author: Dr. Huoston Rodrigues
  * Website: https://huoston.art/
  * Email: hello@huoston.art
- * Version: 0.1.0
+ * Version: 0.2.0
  * Created: 2026-07-20
- * Modified: 2026-11-05
+ * Modified: 2026-12-28
  * License: GPL-3.0-or-later
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 import { classifyArrivals, magnitude, subtractValues } from "../../shared/arrival";
-import type { ArrivalReport, ArrivalSample } from "../../shared/arrival";
-import { buildExpression, findExpressionKind } from "../../shared/expressions";
-import type { ExpressionParams } from "../../shared/expressions";
-import { readExpression, writeExpression } from "./expression-write";
+import type { ArrivalSample } from "../../shared/arrival";
+import { DYNAMICS_PRESETS } from "../../shared/dynamics";
+import { classify, compose, dynamicsStage, edit } from "../../shared/expression-composer";
+import type { Composer, DynamicsStage, StageEdit } from "../../shared/expression-composer";
+import { loopTypeLabel } from "../../shared/loop";
+import { readExpression, clearExpression, matches, restore, verify } from "./expression-write";
+import type { ExpressionState } from "./expression-write";
 
 export interface ExpressionResult {
   applied: number;
   message: string;
 }
 
-const NO_COMP_MESSAGE = "Open a composition first.";
-const NO_SELECTION_MESSAGE = "Select one or more animated properties first.";
-
-/** Minimum keyframes for a velocity sample to mean anything. */
-const MIN_KEYFRAMES = 2;
-
-/**
- * The dash is built at runtime so this string stays ASCII in the host bundle.
- * ExtendScript may read a UTF-8 file without a BOM in the system encoding, and this
- * text reaches the panel, so a literal dash could arrive garbled. A `—` escape
- * would not help: the build turns it back into the literal character.
- */
-const EASED_ARRIVAL_REASON =
-  "Arrival is eased " +
-  String.fromCharCode(0x2014) +
-  " needs Linear or an In curve into the keyframe";
-const UNREADABLE_VALUES_REASON = "Could not read keyframe values";
-
-/* -------------------------------------------------------------------------- */
-/* Refusal accumulation                                                        */
-/* -------------------------------------------------------------------------- */
-
-/**
- * Groups refused properties by reason, so the feedback line reads
- * "Needs 2+ keyframes (Rotation, Opacity)" instead of one sentence per property.
- */
-interface SkipLog {
-  reasons: string[];
-  names: string[][];
-  total: number;
+interface Target {
+  p: Property;
+  name: string;
+  layer: Layer;
 }
 
-const newSkipLog = (): SkipLog => {
-  return { reasons: [], names: [], total: 0 };
-};
+interface Plan {
+  target: Target;
+  before: ExpressionState;
+  next: string;
+  samples: number[];
+  width: number;
+}
 
-const addSkip = (log: SkipLog, reason: string, name: string): void => {
-  log.total++;
-  for (let i = 0; i < log.reasons.length; i++) {
-    if (log.reasons[i] === reason) {
-      log.names[i].push(name);
-      return;
-    }
-  }
-  log.reasons.push(reason);
-  log.names.push([name]);
-};
+const noComp = "Open a composition first.";
+const noSelection = "Select one or more animated properties first.";
 
-/** "Needs 2+ keyframes (Rotation, Opacity); Unsupported property type (Mask Path)" */
-const describeSkips = (log: SkipLog): string => {
-  const parts: string[] = [];
-  for (let i = 0; i < log.reasons.length; i++) {
-    parts.push(log.reasons[i] + " (" + log.names[i].join(", ") + ")");
-  }
-  return parts.join("; ");
-};
-
-/* -------------------------------------------------------------------------- */
-/* Property inspection                                                         */
-/* -------------------------------------------------------------------------- */
-
-/** Whether the property accepts an expression at all. */
-const acceptsExpression = (p: Property): boolean => {
-  try {
-    return p.canSetExpression === true;
-  } catch (e) {
-    return false;
-  }
-};
-
-/** Keyframe count, treating an unreadable count as none. */
-const keyCount = (p: Property): number => {
-  try {
-    return p.numKeys;
-  } catch (e) {
-    return 0;
-  }
-};
-
-/**
- * Only numeric, non-spatial-shape properties. Colors, masks, shape paths, text
- * documents and marker properties either reject the arithmetic or need a
- * different formulation entirely, so they are refused rather than mangled.
- */
-const isSupportedValueType = (p: Property): boolean => {
-  let vt: PropertyValueType;
-  try {
-    vt = p.propertyValueType;
-  } catch (e) {
-    return false;
-  }
-  return (
-    vt === PropertyValueType.OneD ||
-    vt === PropertyValueType.TwoD ||
-    vt === PropertyValueType.TwoD_SPATIAL ||
-    vt === PropertyValueType.ThreeD ||
-    vt === PropertyValueType.ThreeD_SPATIAL
-  );
-};
-
-/** Whether a selected item is an actual property rather than a group. */
-const isProperty = (p: PropertyBase): boolean => {
-  try {
-    return p.propertyType === PropertyType.PROPERTY;
-  } catch (e) {
-    return false;
-  }
-};
-
-/**
- * Collect every selected property across the selected layers.
- *
- * Selecting a group (Transform, Contents) puts the group itself in
- * `selectedProperties` without its children, so groups are filtered out here and
- * counted by the caller as "nothing selected" rather than refused one by one —
- * a user who clicked "Transform" has not chosen a target yet.
- */
-const collectSelectedProperties = (comp: CompItem): Property[] => {
-  const out: Property[] = [];
+function selected(comp: CompItem, failures: string[]): Target[] {
+  const targets: Target[] = [];
   const layers = comp.selectedLayers;
-  for (let li = 0; li < layers.length; li++) {
-    const sel = layers[li].selectedProperties;
-    for (let pi = 0; pi < sel.length; pi++) {
-      if (isProperty(sel[pi])) out.push(sel[pi] as Property);
+  for (let i = 0; i < layers.length; i++) {
+    const layer = layers[i];
+    let props: PropertyBase[];
+    try {
+      props = layer.selectedProperties;
+    } catch (error) {
+      failures.push("Unreadable property selection on " + layer.name);
+      continue;
+    }
+    for (let j = 0; j < props.length; j++) {
+      const p = props[j] as Property;
+      let name = layer.name + " / ";
+      try {
+        name += p.name + " [" + p.matchName + "]";
+        if (p.propertyType === PropertyType.PROPERTY) targets.push({ p, layer, name });
+      } catch (error) {
+        failures.push("Unreadable property " + name + " (selection " + (j + 1) + ")");
+      }
     }
   }
-  return out;
-};
+  return targets;
+}
 
-/* -------------------------------------------------------------------------- */
-/* Arrival measurement                                                         */
-/* -------------------------------------------------------------------------- */
+function ownership(before: ExpressionState | null): Composer {
+  const result = classify(before ? before.text : null);
+  if (result.kind === "external") throw new Error("External expression preserved");
+  if (result.kind === "modified") throw new Error("Invalid, modified or ambiguous H-Toolbelt expression refused");
+  if ("config" in result) return result.config;
+  throw new Error("Could not read expression state");
+}
 
-/** The keyframed value at a time, ignoring any expression. */
-const valueBeforeExpression = (p: Property, t: number): number | number[] => {
-  return p.valueAtTime(t, true) as unknown as number | number[];
-};
-
-/**
- * Classify the arrival at every keyframe after the first, or return null when a
- * value cannot be read.
- *
- * The arrival is sampled where the generated expression samples it, one tenth of
- * a frame before the keyframe (see `buildExpression` in `shared/expressions`).
- */
-const measureArrivals = (p: Property, frameDuration: number): ArrivalReport | null => {
-  const delta = frameDuration / 10;
-  const samples: ArrivalSample[] = [];
-  try {
-    const count = p.numKeys;
-    for (let k = 2; k <= count; k++) {
-      const keyTime = p.keyTime(k);
-      const previousKeyTime = p.keyTime(k - 1);
-      const arrival = subtractValues(
-        valueBeforeExpression(p, keyTime - delta),
-        valueBeforeExpression(p, keyTime - 2 * delta)
-      );
-      const segment = subtractValues(
-        valueBeforeExpression(p, keyTime),
-        valueBeforeExpression(p, previousKeyTime)
-      );
-      samples.push({
-        arrivalSpeed: magnitude(arrival) / delta,
-        segmentSpeed: magnitude(segment) / (keyTime - previousKeyTime),
-      });
+function dynamicsLabel(d: DynamicsStage): string {
+  for (let i = 0; i < DYNAMICS_PRESETS.length; i++) {
+    const p = DYNAMICS_PRESETS[i];
+    if (p.kind === d.kind && p.amplitude === d.amplitude && p.frequency === d.frequency && p.decay === d.decay) {
+      return p.label;
     }
-  } catch (e) {
-    return null;
   }
-  return classifyArrivals(samples);
-};
+  return [d.kind, d.amplitude, d.frequency, d.decay].join(" ");
+}
 
-/* -------------------------------------------------------------------------- */
-/* Apply                                                                       */
-/* -------------------------------------------------------------------------- */
+function describe(c: Composer): string {
+  const l = c.loop;
+  const stages: string[] = [];
+  if (c.dynamics) stages.push("Dynamics (" + dynamicsLabel(c.dynamics) + ")");
+  if (l) stages.push("Loop (" + loopTypeLabel(l.type) + " " + l.dir +
+    (l.type === "continue" ? "" : ", keys " + l.count) + ")");
+  return stages.join(" + ") || "No managed stage";
+}
 
-/** Title-case for the undo group label: "bounce" -> "Bounce". */
-const kindLabel = (kind: string): string => {
-  return kind.charAt(0).toUpperCase() + kind.substring(1);
-};
-
-/**
- * Write the generated expression onto every eligible selected property.
- * Ineligible ones are skipped with a reason; the rest still get the effect, with
- * a warning on those where only some arrivals will overshoot.
- */
-export const applyExpression = (
-  kind: string,
-  amplitude: number,
-  frequency: number,
-  decay: number
-): ExpressionResult => {
-  const resolvedKind = findExpressionKind(kind);
-  if (!resolvedKind) {
-    return { applied: 0, message: "Unknown effect: " + kind };
-  }
-
+export function inspectComposer(): string {
   const comp = app.project.activeItem;
-  if (!(comp instanceof CompItem)) {
-    return { applied: 0, message: NO_COMP_MESSAGE };
-  }
-
-  const props = collectSelectedProperties(comp);
-  if (props.length === 0) {
-    return { applied: 0, message: NO_SELECTION_MESSAGE };
-  }
-
-  const params: ExpressionParams = {
-    amplitude: amplitude,
-    frequency: frequency,
-    decay: decay,
-  };
-  const text = buildExpression(resolvedKind, params);
-
-  let applied = 0;
-  const skips = newSkipLog();
-  const partials: string[] = [];
-
-  app.beginUndoGroup("H-Toolbelt: Apply " + kindLabel(resolvedKind));
-  try {
-    for (let i = 0; i < props.length; i++) {
-      const p = props[i];
-      const name = p.name;
-
-      if (!acceptsExpression(p)) {
-        addSkip(skips, "Property does not accept expressions", name);
-        continue;
-      }
-      const before = readExpression(p);
-      if (before === null) {
-        addSkip(skips, "Could not read expression", name);
-        continue;
-      }
-      if (before !== "") {
-        addSkip(skips, "Already has an expression (not overwritten)", name);
-        continue;
-      }
-      if (keyCount(p) < MIN_KEYFRAMES) {
-        addSkip(skips, "Needs 2+ keyframes", name);
-        continue;
-      }
-      if (!isSupportedValueType(p)) {
-        addSkip(skips, "Unsupported property type", name);
-        continue;
-      }
-
-      const arrivals = measureArrivals(p, comp.frameDuration);
-      if (arrivals === null) {
-        addSkip(skips, UNREADABLE_VALUES_REASON, name);
-        continue;
-      }
-      if (arrivals.eased === arrivals.total) {
-        addSkip(skips, EASED_ARRIVAL_REASON, name);
-        continue;
-      }
-
-      const failure = writeExpression(p, before, text);
-      if (failure) {
-        addSkip(skips, failure, name);
-        continue;
-      }
-      applied++;
-      if (arrivals.eased > 0) {
-        partials.push(
-          name + " (" + arrivals.eased + " of " + arrivals.total + " arrivals eased)"
-        );
-      }
+  if (!(comp instanceof CompItem)) return noComp;
+  const states: string[] = [];
+  const targets = selected(comp, states);
+  if (!targets.length) return states.join("; ") || noSelection;
+  let mixed = false;
+  for (let i = 0; i < targets.length; i++) {
+    const before = readExpression(targets[i].p);
+    let state: string;
+    try {
+      state = describe(ownership(before)) + (before && before.text && !before.enabled ? " (disabled)" : "");
+    } catch (error) {
+      state = String(error);
     }
+    if (states.length && state !== states[0]) mixed = true;
+    states.push(state);
+  }
+  return mixed ? "Mixed selection: " + states.join("; ") : states[0];
+}
+
+function finite(n: unknown): n is number {
+  return typeof n === "number" && isFinite(n);
+}
+
+function sample(p: Property, time: number, pre: boolean, width: number): number | number[] {
+  const v = p.valueAtTime(time, pre) as unknown;
+  if (finite(v) && width === 1) return v;
+  if (v instanceof Array && (v.length === 2 || v.length === 3) && (!width || width === v.length)) {
+    for (let i = 0; i < v.length; i++) {
+      if (!finite(v[i])) throw new Error("Nonfinite component");
+    }
+    return v;
+  }
+  throw new Error("Invalid numeric sample");
+}
+
+function prepare(target: Target, change: StageEdit, frame: number, warnings: string[]): Plan | null {
+  const p = target.p;
+  if (target.layer.locked !== false) throw new Error("Locked or unreadable layer");
+  if (p.canSetExpression !== true) throw new Error("Property does not accept expressions");
+  const before = readExpression(p);
+  if (!before) throw new Error("Could not read expression state");
+  const original = ownership(before);
+  if (!change.value && !original[change.stage]) return null;
+  const config = edit(original, change);
+  const next = compose(config);
+  const vt = p.propertyValueType;
+  if (vt === undefined || vt === null) throw new Error("Unreadable property type");
+  const spatial = vt === PropertyValueType.TwoD_SPATIAL || vt === PropertyValueType.ThreeD_SPATIAL;
+  if (!spatial && vt !== PropertyValueType.OneD && vt !== PropertyValueType.TwoD && vt !== PropertyValueType.ThreeD) {
+    throw new Error("Unsupported property type");
+  }
+  // Native ExtendScript returned 2 for OneD with chained conditionals.
+  let width = 3;
+  if (spatial) {
+    width = 0;
+  } else if (vt === PropertyValueType.OneD) {
+    width = 1;
+  } else if (vt === PropertyValueType.TwoD) {
+    width = 2;
+  }
+  if (!next) return { target, before, next, width, samples: [] };
+  const count = p.numKeys;
+  if (!finite(count) || count < 2 || Math.floor(count) !== count) throw new Error("Needs 2+ keyframes");
+  const delta = frame / 10;
+  if (!finite(frame) || delta <= 0) throw new Error("Invalid frame duration");
+  const arrivals: ArrivalSample[] = [];
+  const continuation = config.loop && config.loop.type === "continue" ? config.loop.dir : null;
+  let first: number;
+  let last: number;
+  let easedEnd = false;
+  try {
+    first = p.keyTime(1);
+    if (!finite(first)) throw new Error("Invalid key data");
+    last = first;
+    let previous = sample(p, first, true, width);
+    if (!width && previous instanceof Array) width = previous.length;
+    for (let i = 2; i <= count; i++) {
+      const t = p.keyTime(i);
+      if (!finite(t) || t <= last) throw new Error("Invalid key data");
+      const current = sample(p, t, true, width);
+      const segmentSpeed = magnitude(subtractValues(current, previous)) / (t - last);
+      const measure = (a: number, b: number): ArrivalSample => {
+        const speed = magnitude(subtractValues(sample(p, b, true, width), sample(p, a, true, width))) / delta;
+        if (!finite(segmentSpeed) || !finite(speed)) throw new Error("Invalid key data");
+        return { arrivalSpeed: speed, segmentSpeed };
+      };
+      if (((continuation === "in" && i === 2) || (continuation === "out" && i === count)) &&
+          t - last <= 2 * delta) throw new Error("Insufficient span for Continue");
+      if (config.dynamics || (continuation === "out" && i === count)) {
+        const arrival = measure(t - 2 * delta, t - delta);
+        if (config.dynamics) arrivals.push(arrival);
+        if (continuation === "out" && i === count) easedEnd = !!classifyArrivals([arrival]).eased;
+      }
+      if (continuation === "in" && i === 2) {
+        easedEnd = !!classifyArrivals([measure(first + delta, first + 2 * delta)]).eased;
+      }
+      previous = current;
+      last = t;
+    }
+  } catch (error) {
+    throw new Error("Could not read keyframe values: " + String(error));
+  }
+  if (easedEnd) throw new Error((continuation === "in" ? "First" : "Last") +
+    " keyframe is eased " + String.fromCharCode(0x2014) + " Continue needs speed (make it Linear)");
+  const report = classifyArrivals(arrivals);
+  if (report.eased && report.eased === report.total) {
+    throw new Error("Arrival is eased " + String.fromCharCode(0x2014) + " needs Linear or an In curve into the keyframe");
+  }
+  if (report.eased) warnings.push(target.name + " (" + report.eased + " of " + report.total + " arrivals eased)");
+  return { target, before, next, width, samples: [first, (first + last) / 2, last, last + frame, first - frame] };
+}
+
+export function changeStage(label: string, change: StageEdit): ExpressionResult {
+  const comp = app.project.activeItem;
+  if (!(comp instanceof CompItem)) return { applied: 0, message: noComp };
+  const plans: Plan[] = [];
+  const notes: string[] = [];
+  const targets = selected(comp, notes);
+  if (!targets.length) return { applied: 0, message: notes.join("; ") || noSelection };
+  for (let i = 0; i < targets.length; i++) {
+    try {
+      const plan = prepare(targets[i], change, comp.frameDuration, notes);
+      if (plan) plans.push(plan);
+    } catch (error) {
+      notes.push("Skipped " + String(error) + " (" + targets[i].name + ")");
+    }
+  }
+  if (!plans.length) return { applied: 0, message: notes.join("; ") || "Stage already absent." };
+  let attempted = 0;
+  let current = "";
+  app.beginUndoGroup("H-Toolbelt: " + label);
+  try {
+    for (let i = 0; i < plans.length; i++) {
+      const plan = plans[i];
+      current = plan.target.name;
+      const p = plan.target.p;
+      if (!matches(p, plan.before)) throw new Error("Expression changed or unreadable");
+      attempted++;
+      p.expression = plan.next;
+      verify(p, plan.next);
+      for (let j = 0; j < plan.samples.length; j++) {
+        sample(p, plan.samples[j], false, plan.width);
+        if (p.expressionError !== "") throw new Error("Expression evaluation failed");
+      }
+      verify(p, plan.next);
+    }
+  } catch (error) {
+    const failed: string[] = [];
+    for (let i = attempted - 1; i >= 0; i--) {
+      const plan = plans[i];
+      if (!restore(plan.target.p, plan.before)) failed.push(plan.target.name);
+    }
+    notes.unshift(current + " failed: " + String(error));
+    notes.unshift(failed.length ? "Possible partial edit. Use Undo: " + failed.join(", ") : "Batch rolled back.");
+    return { applied: 0, message: notes.join("; ") };
   } finally {
     app.endUndoGroup();
   }
+  notes.unshift(label + " (" + plans.length + ")");
+  return { applied: plans.length, message: notes.join("; ") };
+}
 
-  if (applied === 0) {
-    return {
-      applied: 0,
-      message: "Skipped " + skips.total + ": " + describeSkips(skips),
-    };
-  }
+export function applyExpression(kind: string, amplitude: number, frequency: number, decay: number): ExpressionResult {
+  const p = dynamicsStage(kind, amplitude, frequency, decay);
+  if (!p) return { applied: 0, message: "Unknown effect or invalid parameters: " + kind };
+  return changeStage("Apply " + dynamicsLabel(p), { stage: "dynamics", value: p });
+}
 
-  let msg = "Applied " + resolvedKind + " to " + applied + " propert" + (applied === 1 ? "y" : "ies");
-  if (skips.total > 0) {
-    msg += "; skipped " + skips.total + ": " + describeSkips(skips);
-  }
-  if (partials.length > 0) {
-    msg += "; partial: " + partials.join(", ");
-  }
-  return { applied: applied, message: msg };
-};
+export function removeDynamics(): ExpressionResult {
+  return changeStage("Remove Dynamics", { stage: "dynamics", value: null });
+}
 
-/* -------------------------------------------------------------------------- */
-/* Clear                                                                       */
-/* -------------------------------------------------------------------------- */
-
-/**
- * Remove the expression from every selected property that has one.
- *
- * Deliberately not limited to expressions this tool wrote: "Clear" on a
- * selection the user made is unambiguous, and a filter that silently spared
- * hand-written ones would be the more surprising behaviour. One undo group
- * covers the lot.
- */
-export const clearExpressions = (): ExpressionResult => {
+export function clearExpressions(): ExpressionResult {
   const comp = app.project.activeItem;
-  if (!(comp instanceof CompItem)) {
-    return { applied: 0, message: NO_COMP_MESSAGE };
-  }
-
-  const props = collectSelectedProperties(comp);
-  if (props.length === 0) {
-    return { applied: 0, message: "Select one or more properties first." };
-  }
-
-  let cleared = 0;
+  if (!(comp instanceof CompItem)) return { applied: 0, message: noComp };
   const failures: string[] = [];
-  app.beginUndoGroup("H-Toolbelt: Clear Expressions");
+  const targets = selected(comp, failures);
+  if (!targets.length) return { applied: 0, message: failures.join("; ") || "Select one or more properties first." };
+  let cleared = 0;
+  app.beginUndoGroup("H-Toolbelt: Clear all expressions");
   try {
-    for (let i = 0; i < props.length; i++) {
-      const p = props[i];
-      if (!acceptsExpression(p)) continue;
-      const before = readExpression(p);
-      if (before === "") continue;
-      const failure = before === null ? "Could not read expression" : writeExpression(p, before, "");
-      if (failure) failures.push(p.name + ": " + failure);
-      else cleared++;
+    for (let i = 0; i < targets.length; i++) {
+      const target = targets[i];
+      try {
+        if (!target.p.canSetExpression) continue;
+        const before = readExpression(target.p);
+        if (before && !before.text) continue;
+        const failure = before ? clearExpression(target.p, before) : "Could not read expression";
+        if (failure) failures.push(target.name + ": " + failure);
+        else cleared++;
+      } catch (error) {
+        failures.push(target.name + ": " + String(error));
+      }
     }
   } finally {
     app.endUndoGroup();
   }
-
-  if (cleared === 0 && failures.length === 0) {
-    return { applied: 0, message: "No expressions to clear in the selection." };
-  }
-  return {
-    applied: cleared,
-    message:
-      "Cleared " + cleared + " expression" + (cleared === 1 ? "" : "s") +
-      (failures.length ? ". " + failures.join("; ") : ""),
-  };
-};
+  if (!cleared && !failures.length) return { applied: 0, message: "No expressions to clear in the selection." };
+  return { applied: cleared, message: "Cleared " + cleared + " expression" + (cleared === 1 ? "" : "s") +
+    (failures.length ? ". " + failures.join("; ") : "") };
+}

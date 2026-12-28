@@ -32,7 +32,7 @@
  * Email: hello@huoston.art
  * Version: 0.1.0
  * Created: 2026-07-20
- * Modified: 2026-07-20
+ * Modified: 2026-12-28
  * License: GPL-3.0-or-later
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -156,6 +156,7 @@ try {
   ast = acorn.parse(source, {
     ecmaVersion: "latest",
     sourceType: "script",
+    preserveParens: true,
     locations: true,
     allowReturnOutsideFunction: true,
     allowHashBang: true,
@@ -181,7 +182,21 @@ const note = (label, reason) => {
   notices.set(label, entry);
 };
 
+// Grouping matters for conditional chains but must not hide builtins.
+function ungroup(node) {
+  while (node.type === "ParenthesizedExpression") node = node.expression;
+  return node;
+}
+
 walk.simple(ast, {
+  // Valid ES3, but native ExtendScript miscalculated OneD width in a chain.
+  ConditionalExpression(node) {
+    if (node.consequent.type === "ConditionalExpression" ||
+        node.alternate.type === "ConditionalExpression") {
+      flag(node, "ungrouped conditional chain");
+    }
+  },
+
   // ExtendScript can terminate a regex literal at an unescaped slash even
   // inside a character class. Acorn accepts this syntax, including in ES3 mode.
   Literal(node) {
@@ -227,7 +242,7 @@ walk.simple(ast, {
   },
   Property(node) {
     if (node.shorthand) flag(node, "shorthand property");
-    if (node.computed && node.key.type !== "Literal") {
+    if (node.computed && ungroup(node.key).type !== "Literal") {
       // Computed keys are ES5-legal in object literals only from ES2015.
       flag(node, "computed property key");
     }
@@ -239,8 +254,9 @@ walk.simple(ast, {
     const prop = node.property.name;
 
     // `Obj.static`
-    if (node.object.type === "Identifier") {
-      const objName = node.object.name;
+    const object = ungroup(node.object);
+    if (object.type === "Identifier") {
+      const objName = object.name;
 
       if (AMBIGUOUS_OBJECTS.has(objName)) {
         note(`${objName}.${prop}`, AMBIGUOUS_OBJECTS.get(objName));
@@ -266,20 +282,22 @@ walk.simple(ast, {
   },
 
   NewExpression(node) {
+    const callee = ungroup(node.callee);
     if (
-      node.callee.type === "Identifier" &&
-      FORBIDDEN_CONSTRUCTORS.indexOf(node.callee.name) !== -1
+      callee.type === "Identifier" &&
+      FORBIDDEN_CONSTRUCTORS.indexOf(callee.name) !== -1
     ) {
-      flag(node, `new ${node.callee.name}()`);
+      flag(node, `new ${callee.name}()`);
     }
   },
 
   CallExpression(node) {
+    const callee = ungroup(node.callee);
     if (
-      node.callee.type === "Identifier" &&
-      FORBIDDEN_CONSTRUCTORS.indexOf(node.callee.name) !== -1
+      callee.type === "Identifier" &&
+      FORBIDDEN_CONSTRUCTORS.indexOf(callee.name) !== -1
     ) {
-      flag(node, `${node.callee.name}()`);
+      flag(node, `${callee.name}()`);
     }
   },
 });
@@ -287,8 +305,7 @@ walk.simple(ast, {
 // --- Report ----------------------------------------------------------------
 if (violations.length > 0) {
   console.error(
-    `es3: FAILED — ${HOST_BUNDLE} uses ${violations.length} construct(s) that ` +
-      `ExtendScript's ES3 engine does not provide:`
+    `es3: FAILED — ${HOST_BUNDLE} has ${violations.length} ExtendScript compatibility issue(s):`
   );
   // Group so one repeated mistake does not scroll the real list away.
   const byLabel = new Map();
@@ -303,8 +320,7 @@ if (violations.length > 0) {
     console.error(`  - ${label} — line(s) ${shown}${more}`);
   }
   fail(
-    "these parse fine and then throw at runtime inside After Effects. Rewrite " +
-      "them in ES3, or fix the host build's downleveling if it is syntax."
+    "Use explicit branches for chained conditionals and ES3-compatible syntax and builtins."
   );
 }
 
@@ -319,5 +335,5 @@ const checkedCount =
 
 console.log(
   `es3: OK — ${HOST_BUNDLE} parsed and walked; clean against ${checkedCount} ` +
-    `forbidden builtin(s) plus modern syntax`
+    `forbidden builtin(s), modern syntax, regex and conditional compatibility checks`
 );

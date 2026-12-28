@@ -122,25 +122,14 @@ Behavior worth knowing:
   eased gets the effect and a warning saying how many will not bounce.
 - **Short segments still bounce weakly.** A very short eased segment (for Easy Ease,
   under about 9 frames) keeps a little speed, so it is not refused.
-- **One expression per property,** so Dynamics and Loops cannot share a property yet
-  ([issue #1](https://github.com/huoston/H-Toolbelt/issues/1)). Overshoot between keyframes is also in development
-  ([issue #2](https://github.com/huoston/H-Toolbelt/issues/2)).
-- **Existing expressions are never overwritten.** Hand-written expression work is
-  not something a later undo recovers.
-- **`Clear` removes any expression in the selection**, including hand-written
-  ones — not just those written by this tool. Expressions from H-Toolbelt carry a
-  `// H-Toolbelt` first line if you want to check before clearing.
-- **Numeric properties only** — 1D, 2D and 3D values. Colors, masks, shape paths
-  and text documents are refused.
-- **Parameters are baked in at apply time.** The panel offers six baked presets
-  rather than editable values, and Apply dynamics writes those values into the text. Expressions already applied do not update; Clear and apply another
-  preset, or edit the `amp` / `freq` / `decay` variables at the top of the generated
-  expression.
-- **No Expression Controls are created.** The layer stays clean; the trade-off is
-  that retuning means re-applying or editing the text.
-- **Generated text is ES3** so it runs under both the JavaScript and Legacy
-  ExtendScript expression engines. That constrains the text to older syntax, but
-  costs nothing in behavior.
+- **[Expression Composer](./docs/expression-composer.md)** manages one Dynamics
+  and one Loop stage per numeric 1D, 2D or 3D property. Native acceptance is
+  pending. No between-keyframe easing stage or arbitrary expression chaining.
+- Reapply a preset to retune it. Manual edits, unknown versions and ambiguous
+  legacy sources are refused. External text stays intact even when disabled.
+  **Clear all expressions** deliberately deletes external expressions too.
+- A failed write or sample triggers best-effort rollback. Follow any Undo
+  warning immediately. Passing samples cannot guarantee playback at every time.
 
 ## Loops
 
@@ -148,13 +137,12 @@ Behavior worth knowing:
   (Out) or the first (In), and an eased one has almost none, so the expression would
   apply and nothing would move. A very short eased segment (for Easy Ease, under
   about 9 frames) still measures some speed and is not refused.
-- **One expression per property,** so Loops and Dynamics cannot share a property yet
-  ([issue #1](https://github.com/huoston/H-Toolbelt/issues/1)). Clear before switching between them.
-- **The effect only exists beyond the keyframes.** The layer must extend beyond the
-  animation, or there is nothing to see.
-- **`Clear` removes any expression in the selection**, including hand-written ones.
-- **Requires 2+ keyframes and a numeric property.** Colors, masks, shape paths and
-  text documents are refused.
+- Loop alone uses native calls. With Dynamics, Continue estimates a one-sided
+  slope inside the segment. It can differ from native extrapolation on curves.
+  The endpoint segment must exceed 0.2 frames for the guard samples to fit.
+- Repetition can jump at window boundaries and excludes the final tail.
+  Use a moving interior key to see Dynamics repeat. Extend the layer beyond
+  the animation. See [Loop semantics](./docs/expression-composer.md#time-and-motion).
 
 ## Shape Layer Magic
 

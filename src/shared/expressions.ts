@@ -30,7 +30,7 @@
  * Email: hello@huoston.art
  * Version: 0.1.0
  * Created: 2026-07-20
- * Modified: 2026-07-20
+ * Modified: 2026-12-27
  * License: GPL-3.0-or-later
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -87,7 +87,7 @@ export const findExpressionKind = (id: string): ExpressionKind | null => {
  * small values, which is valid JavaScript but reads as a typo in the expression
  * field the user is about to inspect.
  */
-const formatNumber = (n: number): string => {
+export const formatNumber = (n: number): string => {
   if (typeof n !== "number" || !isFinite(n)) return "0";
 
   // 10 decimals keeps small values (1e-9) legible; toFixed only reaches for
@@ -110,7 +110,7 @@ const formatNumber = (n: number): string => {
  * signed, so it overshoots to both sides. The `Math.abs` wraps the sine alone,
  * never `value`, which may be an array.
  */
-const oscillationFactor = (kind: ExpressionKind): string => {
+export const oscillationFactor = (kind: ExpressionKind): string => {
   if (kind === "bounce") {
     return "amp * Math.abs(Math.sin(freq * t * Math.PI)) / Math.exp(decay * t)";
   }

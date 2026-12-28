@@ -7,7 +7,7 @@ the message tells you why.
 | Guide                              | What it covers                                                           |
 | ---------------------------------- | ------------------------------------------------------------------------ |
 | [Easings](./easings.md)            | Cubic-bezier keyframe easing from presets or the draggable curve editor. |
-| [Dynamics](./expressions.md)       | Choose an effect and intensity, apply it or clear expressions.      |
+| [Dynamics](./expressions.md)       | Apply or remove Bounce and Elastic independently of Loop. |
 | [Layer Sequencer](./sequencing.md) | Staggering selected layers in time.                                      |
 | [Loops](./loop.md)                 | Repeating an animation beyond its keyframes with a loop expression.      |
 | [Anchor Point](./anchor-point.md)  | Moving a layer's anchor without the layer moving on screen.              |
@@ -24,7 +24,8 @@ See also:
 ## Finding your way around the panel
 
 The About dialog keeps keyboard focus inside. Use Escape or Close to return
-to its button. In Dynamics and Loops, **Clear** removes all expressions on
+to its button. In Dynamics and Loops, [Expression Composer](./expression-composer.md)
+keeps the other stage when you apply or remove one. **Clear all expressions** removes all expressions on
 the selected properties, including hand-written expressions. Review the
 selection first. If a message reports a partial edit, use Undo.
 

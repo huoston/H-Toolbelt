@@ -49,12 +49,13 @@ The panel is organized into tabs, so this document is too.
 - **Layer Sequencer**, the new name of Layer Sequencing.
 - **In-panel help** — a card on every section with steps and notes.
 
-### Planned
+### Awaiting native verification
 
-- **Expression composer.** After Effects allows one expression per property, so
-  Loops and Dynamics cannot share one today. The plan is a single H-Toolbelt
-  expression per property, built from stages that each tool turns on, changes or
-  off. [Issue #1](https://github.com/huoston/H-Toolbelt/issues/1)
+- **[Expression Composer](./docs/expression-composer.md)** combines Dynamics
+  and Loop on one property. The [native gate](./docs/expression-composer-gate.md)
+  covers playback, preservation and Undo for [issue #1](https://github.com/huoston/H-Toolbelt/issues/1).
+
+### Planned
 
 - **Penner easings between keyframes.** Back, Elastic and Bounce (In, Out and
   In-Out), so an eased arrival can still overshoot. They will appear as cards in the
@@ -237,8 +238,7 @@ technique is its own change.
 1. **Tab shell** — done. Everything below needs somewhere to live that is not one
    long scroll.
 2. **Loop Creator** — done. It reused tested expression machinery.
-3. **Expression composer** ([issue #1](https://github.com/huoston/H-Toolbelt/issues/1)) — one expression per
-   property, so the tools that write expressions can work together.
+3. **Expression Composer** ([issue #1](https://github.com/huoston/H-Toolbelt/issues/1)) — implemented for Dynamics and Loop, pending native verification.
 4. **Penner easings between keyframes** ([issue #2](https://github.com/huoston/H-Toolbelt/issues/2)) — they
    become a stage of that same expression.
 5. **Frame-Rate Match** — one effect, one parameter; the smallest possible probe

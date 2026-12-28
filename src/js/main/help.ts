@@ -10,7 +10,7 @@
  * Email: hello@huoston.art
  * Version: 0.2.0
  * Created: 2026-11-05
- * Modified: 2026-11-05
+ * Modified: 2026-12-27
  * License: GPL-3.0-or-later
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -62,8 +62,8 @@ export const HELP: {
     notes: [
       "If every keyframe is reached with an eased arrival (Easy Ease, any Out or In-Out curve), there is no speed left to bounce with and the property is skipped with a message. If only some are, it applies and says how many arrivals will not bounce. Very short segments (for Easy Ease, under about 9 frames) still keep a little speed, so they bounce weakly instead of being skipped.",
       "The bounce happens after the keyframe: play or scrub past it to see it.",
-      "One expression per property: Clear before switching between Dynamics and Loops.",
-      "Clear removes every expression on the selected properties, including ones you wrote yourself.",
+      "Apply or remove Dynamics independently of Loop. Refresh to inspect the selected properties.",
+      "Clear all expressions removes every expression on the selected properties, including ones you wrote yourself.",
     ],
   },
 
@@ -94,7 +94,7 @@ export const HELP: {
     terms: [
       {
         term: "Cycle",
-        text: "Plays the animation again from the start. For a seamless loop, give the first and last keyframes the same value.",
+        text: "Plays the animation again from the start. Different endpoint values can cause a jump.",
       },
       {
         term: "Ping-Pong",
@@ -111,7 +111,7 @@ export const HELP: {
     ],
     notes: [
       "Out changes nothing before the last keyframe; In changes nothing after the first.",
-      "One expression per property: Clear before switching between Loops and Dynamics.",
+      "Apply or remove Loop independently of Dynamics. Clear all expressions also deletes hand-written expressions.",
     ],
   },
 
