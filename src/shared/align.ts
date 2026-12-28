@@ -95,7 +95,7 @@ export const ALIGN_TARGETS: AlignToSpec[] = [
   {
     id: "selection",
     label: "Selection",
-    title: "Align to the combined bounds of the selected layers.",
+    title: "Align to the combined bounds of the selection.",
   },
 ];
 
@@ -109,12 +109,12 @@ export const DISTRIBUTE_AXES: DistributeAxisSpec[] = [
   {
     id: "x",
     label: "Horizontal",
-    title: "Space layer centers evenly left to right.",
+    title: "Space centers evenly left to right.",
   },
   {
     id: "y",
     label: "Vertical",
-    title: "Space layer centers evenly top to bottom.",
+    title: "Space centers evenly top to bottom.",
   },
 ];
 
