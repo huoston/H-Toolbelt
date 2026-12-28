@@ -12,6 +12,7 @@ import { buildId } from "../../shared/shared";
 export function hostBuild() { return buildId; }
 import { applyEasing, inspectEasing } from "./easing";
 export { applyEasing, inspectEasing };
+export { applyTiming } from "./timing";
 import {
   setAnchorPoint,
   setLayerAnchor,

@@ -324,7 +324,7 @@ function stableId(value: unknown, label: string): number | null {
     "Cannot read stable " + label);
   return value as number;
 }
-function targetIdentity(comp: CompItem, layer: Layer, property: Property): string | null {
+export function targetIdentity(comp: CompItem, layer: Layer, property: Property): string | null {
   const compId = stableId(comp.id, "composition ID");
   const layerId = stableId(layer.id, "layer ID");
   // Layer.id was added in AE 22. Older hosts retain the conservative handle check.
