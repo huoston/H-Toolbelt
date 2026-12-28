@@ -10,7 +10,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 import { afterEach, expect, it, vi } from "vitest";
-import { applyExpression, clearExpressions, inspectComposer, removeDynamics } from "./jsx/aeft/expressions";
+import { applyExpression, applyPenner, clearExpressions, inspectComposer, removeDynamics, removePenner } from "./jsx/aeft/expressions";
+import v1 from "./shared/composer-v1.json";
 import { buildLoopExpression } from "./shared/loop";
 import { buildExpression, EXPRESSION_DEFAULTS } from "./shared/expressions";
 import { classify } from "./shared/expression-composer";
@@ -33,6 +34,7 @@ function select(layers: unknown[]) {
   vi.stubGlobal("CompItem", Comp);
   vi.stubGlobal("PropertyType", { PROPERTY: 1 });
   vi.stubGlobal("PropertyValueType", types);
+  vi.stubGlobal("KeyframeInterpolationType", { LINEAR: 6612, BEZIER: 6613, HOLD: 6614 });
   vi.stubGlobal("app", { project: { activeItem: new Comp(layers) }, beginUndoGroup, endUndoGroup });
   return (groups = 1) => {
     expect(beginUndoGroup).toHaveBeenCalledTimes(groups);
@@ -46,6 +48,8 @@ function property(name: string, text = "", fault = "") {
     name, matchName: "ADBE " + name, text, reads: 0, writes: 0, expressionEnabled: !!text,
     canSetExpression: true, numKeys: 2, propertyType: 1, propertyValueType: types.OneD,
     keyTime: (i: number) => i, valueAtTime: (t: number, _pre: boolean): unknown => t * 10,
+    keyValue(i: number): unknown { return this.valueAtTime(this.keyTime(i), true); },
+    keyOutInterpolationType: (_i: number) => 6613, keyInInterpolationType: (_i: number) => 6613,
     get expression() {
       this.reads++;
       if (fault === "read") throw new Error("unreadable");
@@ -65,6 +69,7 @@ function property(name: string, text = "", fault = "") {
 for (const [name, run] of [
   ["Dynamics", () => applyExpression("bounce", 0.05, 2, 8)],
   ["Loop", () => applyLoop("cycle", "out", 0)],
+  ["Penner", () => applyPenner("back-out")],
 ] as const) {
   it(name + " refuses unreadable and external expressions", () => {
     const bad = property("Opacity", "value + 1", "read");
@@ -384,7 +389,7 @@ it("preserves disabled and enabled external expressions and refuses modified or 
   const before = props.map(p => p.text);
   const done = selectProps(...props);
   expect(inspectComposer()).toMatch(/Mixed selection.*External.*modified.*read expression/i);
-  for (const call of [bounce, cycle, removeDynamics, removeLoop]) {
+  for (const call of [bounce, cycle, removeDynamics, removeLoop, () => applyPenner("back-out"), removePenner]) {
     const result = call();
     expect(result.applied).toBe(0);
     expect(result.message).toMatch(/External.*modified.*read expression/i);
@@ -493,6 +498,97 @@ it("leaves absent legacy stages and unselected properties alone without opening 
   expect(removeDynamics().applied).toBe(0);
   expect(prop.writes).toBe(0);
   done(0);
+});
+
+it("edits Penner independently on a mixed v1 selection with one Undo per batch", () => {
+  const a = property("A", v1.loop);
+  const b = property("B", v1.dynamics);
+  const done = selectProps(a, b);
+  expect(inspectComposer()).toMatch(/Offset in.*Bounce Medium/);
+  expect(removePenner().applied).toBe(0);
+  expect([a.text, b.text, a.writes, b.writes]).toEqual([v1.loop, v1.dynamics, 0, 0]);
+  expect(applyPenner("elastic-out").applied).toBe(2);
+  expect(applyPenner("back-out").applied).toBe(2);
+  expect(inspectComposer()).toMatch(/Back Out.*Offset in.*Back Out.*Bounce Medium/);
+  expect(cycle().applied).toBe(2);
+  expect(bounce().applied).toBe(2);
+  expect(inspectComposer()).toBe("Penner (Back Out) + Dynamics (Bounce Medium) + Loop (Cycle out, keys 1)");
+  expect(removePenner().applied).toBe(2);
+  expect(inspectComposer()).toBe("Dynamics (Bounce Medium) + Loop (Cycle out, keys 1)");
+  expect(applyPenner("bounce-in").applied).toBe(2);
+  expect(removeLoop().applied).toBe(2);
+  expect(removeDynamics().applied).toBe(2);
+  expect(inspectComposer()).toBe("Penner (Bounce In)");
+  expect(removePenner().applied).toBe(2);
+  expect([a.text,b.text]).toEqual(["",""]);
+  done(9);
+});
+
+it("accepts eased Rotation alone and checks Continue against Penner and Dynamics against native speed", () => {
+  const p = property("Rotation");
+  p.valueAtTime = t => t <= 1 ? 0 : 100;
+  const done = selectProps(p);
+  expect(applyPenner("back-out").applied).toBe(1);
+  const original = p.text;
+  expect(bounce().message).toContain("Arrival is eased");
+  expect(applyLoop("continue", "out").message).toContain("Penner endpoint");
+  expect(p.text).toBe(original);
+  expect(applyLoop("continue", "in").applied).toBe(1);
+  expect(applyPenner("back-in").message).toContain("Penner endpoint");
+  p.keyValue = () => 0;
+  expect(applyPenner("back-out").message).toContain("Penner endpoint");
+  p.keyTime = i => i / 1000;
+  expect(applyPenner("back-out").message).toContain("Insufficient span");
+  done(2);
+});
+
+it.each([[types.OneD, 1], [types.TwoD, 2], [types.ThreeD, 3], [types.TwoD_SPATIAL, 2],
+  [types.TwoD_SPATIAL, 3], [types.ThreeD_SPATIAL, 3]])("preflights Penner type %i width %i without key edits", (type, width) => {
+  const p = property("Position");
+  p.propertyValueType = type;
+  p.valueAtTime = t => width === 1 ? t-1 : [t-1, 1-t, 19].slice(0,width);
+  const write = vi.fn();
+  Object.assign(p, { isSpatial: true, keyRoving: () => false, keySpatialAutoBezier: () => false,
+    keyOutSpatialTangent: () => [.25,-.25,0].slice(0,width), keyInSpatialTangent: () => [0,0,0].slice(0,width),
+    setSpatialTangentsAtKey: write, setValueAtKey: write, setTemporalEaseAtKey: write, setInterpolationTypeAtKey: write });
+  const done = select([{ name: "Ball", locked: false, threeDLayer: type === types.ThreeD_SPATIAL, selectedProperties: [p] }]);
+  expect(applyPenner("elastic-in-out").applied).toBe(1);
+  expect(write).not.toHaveBeenCalled();
+  done();
+});
+
+it.each([
+  [{ keyRoving: (k: number) => k === 3 }, "Roving"],
+  [{ keySpatialAutoBezier: () => true }, "Automatic"],
+  [{ keyInSpatialTangent: () => [NaN,0] }, "unreadable"],
+  [{ keyOutSpatialTangent: (k: number) => [0,k-1] }, "Curved"],
+  [{ keyOutSpatialTangent: () => [2,0] }, "Curved"],
+  [{ keyValue: (k: number) => [k,0,k] }, "constant Z"],
+  [{ keyInInterpolationType: (k: number) => k === 3 ? 6614 : 6612 }, "Hold"],
+  [{ keyOutInterpolationType: () => 6614 }, "Hold"],
+  [{ keyInInterpolationType: () => null }, "Unreadable"],
+  [{ propertyValueType: 6418 }, "Unsupported"],
+] as const)("refuses unsafe Penner geometry or interpolation %#", (fault, reason) => {
+  const p = Object.assign(property("Position"), { propertyValueType: types.TwoD_SPATIAL, numKeys: 3,
+    isSpatial: true, keyRoving: () => false, keySpatialAutoBezier: () => false,
+    keyOutSpatialTangent: () => [0,0], keyInSpatialTangent: () => [0,0],
+    valueAtTime: (t: number) => [t,0] }, fault);
+  const done = select([{ name: "Ball", locked: false, threeDLayer: false, selectedProperties: [p] }]);
+  expect(applyPenner("bounce-out").message).toContain(reason);
+  expect(p.writes).toBe(0);
+  if (reason !== "Unsupported") expect(cycle().applied).toBe(1);
+  done(reason === "Unsupported" ? 0 : 1);
+});
+
+it("rolls back a disabled v1 property when a Penner interior sample fails", () => {
+  const a = property("Rotation", v1.loop);
+  a.expressionEnabled = false;
+  const b = property("Scale");
+  b.valueAtTime = (t, pre) => !pre && t === 1.75 ? NaN : t;
+  const done = selectProps(a, b);
+  expect(applyPenner("back-out").message).toMatch(/rolled back.*Scale/i);
+  expect([a.writes, a.text, a.expressionEnabled, b.text]).toEqual([2,v1.loop,false,""]);
+  done();
 });
 
 it("rolls back stage removal and refuses an endpoint too short for the Continue probes", () => {

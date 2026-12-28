@@ -73,6 +73,31 @@ export function penner(id: PennerId, u: number): number {
   return (1 + outward(p, 2 * u - 1)) / 2;
 }
 
+export function pennerSpeedRatio(id: PennerId, step: number, out: boolean): number {
+  const near = out ? 1 - step : step;
+  const far = out ? 1 - 2 * step : 2 * step;
+  return Math.abs(penner(id, near) - penner(id, far)) / step;
+}
+
+// A handle on the segment cannot bend the path or run past an endpoint.
+export function straightHandle(handle: number[], displacement: number[], sign: number): boolean {
+  if (!(handle instanceof Array) || (handle.length !== 2 && handle.length !== 3)) return false;
+  let axis = 0;
+  for (let i = 1; i < displacement.length; i++) {
+    if (Math.abs(displacement[i]) > Math.abs(displacement[axis])) axis = i;
+  }
+  const length = displacement[axis];
+  const fraction = length === 0 ? 0 : sign * handle[axis] / length;
+  if (!isFinite(fraction) || fraction < 0 || fraction > 1) return false;
+  for (let i = 0; i < Math.max(handle.length, displacement.length); i++) {
+    const h = i < handle.length ? handle[i] : 0;
+    const d = i < displacement.length ? displacement[i] : 0;
+    if (typeof h !== "number" || !isFinite(h) || !isFinite(d) || h * length !== handle[axis] * d) return false;
+    if (!length && h !== 0) return false;
+  }
+  return true;
+}
+
 export function pennerProgram(id: PennerId): string {
   const p = findPenner(id);
   if (!p) throw new Error("Invalid Penner preset");

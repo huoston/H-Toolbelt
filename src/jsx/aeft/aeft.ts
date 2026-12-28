@@ -20,8 +20,8 @@ import {
 export { setAnchorPoint, setLayerAnchor, setShapeGroupAnchor };
 import { sequenceLayers } from "./sequence";
 export { sequenceLayers };
-import { applyExpression, clearExpressions, inspectComposer, removeDynamics } from "./expressions";
-export { applyExpression, clearExpressions, inspectComposer, removeDynamics };
+import { applyExpression, applyPenner, clearExpressions, inspectComposer, removeDynamics, removePenner } from "./expressions";
+export { applyExpression, applyPenner, clearExpressions, inspectComposer, removeDynamics, removePenner };
 import { cleanAll, removeArtboardRect, removeEmptyGroups } from "./shape";
 export { cleanAll, removeArtboardRect, removeEmptyGroups };
 import { alignLayers, distributeLayers } from "./align";

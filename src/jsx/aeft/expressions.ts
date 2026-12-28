@@ -15,6 +15,8 @@ import { DYNAMICS_PRESETS } from "../../shared/dynamics";
 import { classify, compose, dynamicsStage, edit } from "../../shared/expression-composer";
 import type { Composer, DynamicsStage, StageEdit } from "../../shared/expression-composer";
 import { loopTypeLabel } from "../../shared/loop";
+import { findPenner, pennerSpeedRatio, straightHandle } from "../../shared/penner";
+import type { PennerId } from "../../shared/penner";
 import { readExpression, clearExpression, matches, restore, verify } from "./expression-write";
 import type { ExpressionState } from "./expression-write";
 
@@ -87,6 +89,7 @@ function dynamicsLabel(d: DynamicsStage): string {
 function describe(c: Composer): string {
   const l = c.loop;
   const stages: string[] = [];
+  if (c.penner) stages.push("Penner (" + findPenner(c.penner)!.label + ")");
   if (c.dynamics) stages.push("Dynamics (" + dynamicsLabel(c.dynamics) + ")");
   if (l) stages.push("Loop (" + loopTypeLabel(l.type) + " " + l.dir +
     (l.type === "continue" ? "" : ", keys " + l.count) + ")");
@@ -119,7 +122,10 @@ function finite(n: unknown): n is number {
 }
 
 function sample(p: Property, time: number, pre: boolean, width: number): number | number[] {
-  const v = p.valueAtTime(time, pre) as unknown;
+  return numeric(p.valueAtTime(time, pre), width);
+}
+
+function numeric(v: unknown, width: number): number | number[] {
   if (finite(v) && width === 1) return v;
   if (v instanceof Array && (v.length === 2 || v.length === 3) && (!width || width === v.length)) {
     for (let i = 0; i < v.length; i++) {
@@ -128,6 +134,31 @@ function sample(p: Property, time: number, pre: boolean, width: number): number 
     return v;
   }
   throw new Error("Invalid numeric sample");
+}
+
+function checkInterpolation(type: KeyframeInterpolationType): void {
+  if (type === KeyframeInterpolationType.HOLD) throw new Error("Penner cannot replace Hold intervals");
+  if (type !== KeyframeInterpolationType.LINEAR && type !== KeyframeInterpolationType.BEZIER) {
+    throw new Error("Unreadable interpolation for Penner");
+  }
+}
+
+function checkSpatial(target: Target, i: number, displacement: number[]): void {
+  const p = target.p;
+  if (p.matchName !== "ADBE Position" || p.isSpatial !== true) throw new Error("Penner requires spatial Position");
+  const threeD = (target.layer as AVLayer).threeDLayer;
+  if (typeof threeD !== "boolean" || (threeD && displacement.length !== 3)) throw new Error("Unreadable Position dimensions");
+  if (!threeD && displacement.length === 3 && displacement[2] !== 0) throw new Error("2D Position requires constant Z");
+  for (let k = i === 2 ? 1 : i; k <= i; k++) {
+    if (p.keyRoving(k) !== false) throw new Error("Roving or unreadable Position key");
+    if (p.keySpatialAutoBezier(k) !== false) throw new Error("Automatic or unreadable spatial path");
+  }
+  const outgoing = p.keyOutSpatialTangent(i-1);
+  const incoming = p.keyInSpatialTangent(i);
+  if (!straightHandle(outgoing, displacement, 1) || !straightHandle(incoming, displacement, -1) ||
+      (threeD && (outgoing.length !== 3 || incoming.length !== 3))) {
+    throw new Error("Curved or unreadable Position path");
+  }
 }
 
 function prepare(target: Target, change: StageEdit, frame: number, warnings: string[]): Plan | null {
@@ -161,6 +192,7 @@ function prepare(target: Target, change: StageEdit, frame: number, warnings: str
   const delta = frame / 10;
   if (!finite(frame) || delta <= 0) throw new Error("Invalid frame duration");
   const arrivals: ArrivalSample[] = [];
+  const samples: number[] = [];
   const continuation = config.loop && config.loop.type === "continue" ? config.loop.dir : null;
   let first: number;
   let last: number;
@@ -169,26 +201,41 @@ function prepare(target: Target, change: StageEdit, frame: number, warnings: str
     first = p.keyTime(1);
     if (!finite(first)) throw new Error("Invalid key data");
     last = first;
-    let previous = sample(p, first, true, width);
+    let previous = config.penner ? numeric(p.keyValue(1), width) : sample(p, first, true, width);
     if (!width && previous instanceof Array) width = previous.length;
     for (let i = 2; i <= count; i++) {
       const t = p.keyTime(i);
       if (!finite(t) || t <= last) throw new Error("Invalid key data");
-      const current = sample(p, t, true, width);
-      const segmentSpeed = magnitude(subtractValues(current, previous)) / (t - last);
+      const current = config.penner ? numeric(p.keyValue(i), width) : sample(p, t, true, width);
+      const displacement = subtractValues(current, previous);
+      const segmentSpeed = magnitude(displacement) / (t - last);
+      if (config.penner) {
+        checkInterpolation(p.keyOutInterpolationType(i-1));
+        checkInterpolation(p.keyInInterpolationType(i));
+        if (!finite(segmentSpeed)) throw new Error("Invalid Penner interval");
+        if (spatial) checkSpatial(target, i, displacement as number[]);
+        if (i === 2 || i === count) samples.push(last + (t - last) * 0.75);
+      }
       const measure = (a: number, b: number): ArrivalSample => {
         const speed = magnitude(subtractValues(sample(p, b, true, width), sample(p, a, true, width))) / delta;
         if (!finite(segmentSpeed) || !finite(speed)) throw new Error("Invalid key data");
         return { arrivalSpeed: speed, segmentSpeed };
       };
-      if (((continuation === "in" && i === 2) || (continuation === "out" && i === count)) &&
-          t - last <= 2 * delta) throw new Error("Insufficient span for Continue");
-      if (config.dynamics || (continuation === "out" && i === count)) {
+      const edge = (continuation === "in" && i === 2) || (continuation === "out" && i === count);
+      if (edge && t - last <= 2 * delta) throw new Error("Insufficient span for Continue");
+      if (edge && config.penner) {
+        const ratio = pennerSpeedRatio(config.penner, delta / (t - last), continuation === "out");
+        if (classifyArrivals([{ arrivalSpeed: ratio * segmentSpeed, segmentSpeed }]).eased) {
+          throw new Error("Penner endpoint needs speed for Continue");
+        }
+      }
+      const nativeEnd = edge && !config.penner && continuation === "out";
+      if (config.dynamics || nativeEnd) {
         const arrival = measure(t - 2 * delta, t - delta);
         if (config.dynamics) arrivals.push(arrival);
-        if (continuation === "out" && i === count) easedEnd = !!classifyArrivals([arrival]).eased;
+        if (nativeEnd) easedEnd = !!classifyArrivals([arrival]).eased;
       }
-      if (continuation === "in" && i === 2) {
+      if (!config.penner && continuation === "in" && i === 2) {
         easedEnd = !!classifyArrivals([measure(first + delta, first + 2 * delta)]).eased;
       }
       previous = current;
@@ -204,7 +251,8 @@ function prepare(target: Target, change: StageEdit, frame: number, warnings: str
     throw new Error("Arrival is eased " + String.fromCharCode(0x2014) + " needs Linear or an In curve into the keyframe");
   }
   if (report.eased) warnings.push(target.name + " (" + report.eased + " of " + report.total + " arrivals eased)");
-  return { target, before, next, width, samples: [first, (first + last) / 2, last, last + frame, first - frame] };
+  samples.push(first, (first + last) / 2, last, last + frame, first - frame);
+  return { target, before, next, width, samples };
 }
 
 export function changeStage(label: string, change: StageEdit): ExpressionResult {
@@ -265,6 +313,16 @@ export function applyExpression(kind: string, amplitude: number, frequency: numb
 
 export function removeDynamics(): ExpressionResult {
   return changeStage("Remove Dynamics", { stage: "dynamics", value: null });
+}
+
+export function applyPenner(id: PennerId): ExpressionResult {
+  const preset = findPenner(id);
+  if (!preset) return { applied: 0, message: "Unknown Penner preset" };
+  return changeStage("Apply Penner " + preset.label, { stage: "penner", value: preset.id });
+}
+
+export function removePenner(): ExpressionResult {
+  return changeStage("Remove Penner", { stage: "penner", value: null });
 }
 
 export function clearExpressions(): ExpressionResult {
