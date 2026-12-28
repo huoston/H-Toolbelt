@@ -11,7 +11,7 @@ the message tells you why.
 | [Layer Sequencer](./sequencing.md) | Staggering selected layers in time.                                      |
 | [Loops](./loop.md)                 | Repeating an animation beyond its keyframes with a loop expression.      |
 | [Anchor Point](./anchor-point.md)  | Moving a layer's anchor without the layer moving on screen.              |
-| [Align & Distribute](./align.md)   | Aligning and spacing layers by their on-screen bounding box.             |
+| [Align & Distribute](./align.md)   | Direct alignment and spacing for layers or supported shape groups.             |
 | [Install](./install.md)            | Installing, updating, uninstalling and troubleshooting.                  |
 
 [Shape Layer Magic](./shape-layer-magic.md): Hidden in this version.
@@ -59,5 +59,5 @@ something approximate that looks fine now and reveals itself as wrong much later
 
 So a message like `Expression on position: skipped (Ball) [ADBE AV Layer]` is not
 an error. It is the tool declining a layer it cannot handle correctly, and naming
-both the layer and its type so you can see exactly which one and why. The rest of
-your selection is still processed.
+both the layer and its type so you can see exactly which one and why. Layer alignment can continue with eligible layers. Align refuses a whole
+shape group batch if any selected group cannot be measured safely.

@@ -33,7 +33,7 @@
  * Email: hello@huoston.art
  * Version: 0.2.0
  * Created: 2026-07-10
- * Modified: 2026-11-05
+ * Modified: 2026-12-28
  * License: GPL-3.0-or-later
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -89,6 +89,9 @@ const REQUIRED_TOKENS = [
   '"continue"',
   '"Ping-Pong"',
   // shared/align — ALIGN_MODES / ALIGN_TARGETS ids sent to the host.
+  "alignLayers",
+  "distributeLayers",
+  "Shape groups use path bounds",
   '"hcenter"',
   '"vcenter"',
   '"selection"',

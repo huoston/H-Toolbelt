@@ -96,22 +96,14 @@ The panel is organized into tabs, so this document is too.
   moves. Still refused: an expression on position, a keyframed anchor, separated
   position dimensions, and rotated 3D.
 
-### Built — lands in v0.2.0
+### Align v2 — awaiting native verification
 
-- **Align & Distribute** — six alignments plus horizontal and vertical
-  distribution, both governed by one **Align to** toggle. Unlike After Effects'
-  own Align, it measures the layer's bounding box **in composition space**, so a
-  rotated or scaled layer aligns by what is on screen rather than by its
-  untransformed rectangle. Animated layers keep their motion path, exactly as
-  Anchor Point does.
+- [Direct actions](./docs/align.md) align and distribute whole layers or
+  supported groups on one shape layer. Group measurements use path bounds
+  excluding strokes and effects. Check selection, placement and Undo with
+  the [native gate](./docs/align-gate.md).
 
-  Against the **comp**, distribution pushes the outermost layers until their
-  edges touch the frame and spreads the rest between; against the **selection**,
-  the extremes stay put and only the middle moves.
-
-### Planned — Align v2
-
-Deliberately out of v1, in rough order of usefulness:
+### Planned — Align
 
 - **3-D layers and alignment in Z.** The geometry already works on 3-component
   points so depth is an added axis rather than a rewrite, but a 3-D layer's
@@ -126,11 +118,7 @@ Deliberately out of v1, in rough order of usefulness:
   equal spacing between centers. Both distribute modes place interior layers by
   center today, which is right for uniformly sized layers and looks uneven when
   sizes differ.
-- **Aligning shapes within a single layer.** Refused today with a message saying
-  so. After Effects exposes no per-group bounding box to scripting —
-  `sourceRectAtTime` reports the whole layer — the same wall that stopped shape
-  flattening in Shape Layer Magic. Supporting it means deriving each group's
-  bounds from its own path data, so it is one investigation serving both tools.
+- Broader group support for nested, compound or modified paths.
 
 ---
 

@@ -31,8 +31,10 @@ These changes await native validation and are unreleased.
 
 - **[Anchor Point](./docs/anchor-point.md)** — Moves a layer's anchor point to one of
   nine points of its bounding box, without the layer moving on screen.
-- **[Align & Distribute](./docs/align.md)** — Aligns and spaces layers by what you see
-  on screen, rotation and scale included.
+- **[Align & Distribute](./docs/align.md)** — Click any of six alignments or two
+  distributions to move layers or supported top-level groups on one shape layer.
+  Comp and Selection only set the reference. Groups use path bounds excluding
+  strokes and effects. See the [native gate](./docs/align-gate.md).
 
 ## Help inside the panel
 
@@ -108,9 +110,9 @@ yarn typecheck     # type-check the ExtendScript host and the Svelte UI
 yarn smoke         # debug build + bundle symbol check + host ES3 check
 ```
 
-For the full composer checks, install the locked Worker dependencies in
+For the full Composer and Align checks, install the locked Worker dependencies in
 `telemetry` as well. Close After Effects and run
-`pwsh.exe -NoProfile -File scripts/validate-composer.ps1` from the root.
+`pwsh.exe -NoProfile -File scripts/validate-composer.ps1 -Align` from the root.
 The last build is the minified panel. Local receipts stay in `LOCAL_DIAGNOSTICS`.
 
 On Windows, Vitest uses threads to avoid temporary module writes by the fork

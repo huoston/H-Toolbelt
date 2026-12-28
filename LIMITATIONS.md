@@ -6,8 +6,8 @@ hold your work, so where the math cannot provably cover a case they refuse and
 say so instead of applying something approximate.
 
 A refusal message is not an error. It names the layer or property and, for Anchor
-Point, its `matchName`, so you can see exactly what was skipped and why. The rest
-of the selection is still processed.
+Point, its `matchName`, so you can see exactly what was skipped and why. Layer alignment can process the remaining layers. Group alignment
+requires a valid plan for the entire selection.
 
 Per-tool usage details are in [docs/](./docs/README.md).
 
@@ -47,6 +47,21 @@ Per-tool usage details are in [docs/](./docs/README.md).
   locked layers can exclude a property. Multiple runs have no combined graph.
 - A selection change requires review. Recovery is best effort. Verify native
   temporal readback and one-step Undo in AE.
+
+## Align & Distribute
+
+- Use unparented 2D layers with combined Position. Layer alignment skips
+  enabled Position expressions, cameras, lights and unusable source bounds.
+- [Group alignment](./docs/align.md#shape-groups) requires AE 22+ and whole
+  top-level groups in one unlocked shape layer with auto-orientation off.
+  Each needs one static sharp rectangle, ellipse, sharp integer polygon or
+  star, or closed Bézier path. Geometry and group transforms must be free
+  of expressions and keyframes. Paint can animate. Use zero skew and
+  nonsingular transforms.
+- Path bounds exclude stroke and effect extents. Mixed selections, nesting,
+  compound paths and filters in selected or root Contents refuse the batch.
+  Distribution uses centers. Key-layer targets and equal edge gaps are unavailable.
+  [Native acceptance](./docs/align-gate.md) is pending.
 
 ## Anchor Point
 

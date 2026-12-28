@@ -10,7 +10,7 @@
  * Email: hello@huoston.art
  * Version: 0.2.0
  * Created: 2026-11-05
- * Modified: 2026-12-27
+ * Modified: 2026-12-28
  * License: GPL-3.0-or-later
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -131,18 +131,17 @@ export const HELP: {
   },
 
   align: {
-    summary:
-      "Aligns and spaces layers by what you see on screen, rotation and scale included.",
+    summary: "Align layers or whole shape groups at the current frame.",
     steps: [
-      "Select the layers.",
-      "Choose Align to: Comp (the frame) or Selection (the area covered by the selected layers).",
-      "Choose an operation, then click Align layers or Distribute layers.",
+      "Select layers or top-level groups under Contents in one shape layer.",
+      "Choose Comp for the frame or Selection for the combined bounds.",
+      "Click an alignment or distribution button to move immediately. Undo each move separately.",
     ],
     notes: [
-      "Distribute needs two or more layers against the Comp, three or more against the Selection.",
-      "Layers are spaced by their centers, so layers of different sizes end up evenly centered, not evenly gapped.",
-      "Animated layers keep their motion path.",
-      "Skipped with a message: 3D layers, parented layers, separated dimensions, an expression on Position, cameras and lights. Shapes inside a single layer are not supported yet.",
+      "Distribution spaces centers and needs two targets for Comp or three for Selection.",
+      "Animated layers keep their motion path. Use unparented 2D layers with combined Position.",
+      "Each group needs one static path and a static transform with zero skew. Remove path filters first.",
+      "Group bounds exclude strokes and effects.",
     ],
   },
 };
