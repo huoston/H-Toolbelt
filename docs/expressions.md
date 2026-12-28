@@ -1,5 +1,10 @@
 # Dynamics
 
+Choose **After keyframes** for the six responses below. **Between keyframes**
+opens [Penner](./penner.md), which can overshoot even with Easy Ease.
+Combining them leaves Dynamics scaled by the original incoming velocity.
+Penner changes only the base interpolation.
+
 ## What it does
 
 Writes a bounce or elastic expression onto the properties you have selected
@@ -19,7 +24,7 @@ are added to your layer.
    [Easings](./easings.md).
 3. Choose the effect and intensity. Confirm with **Apply dynamics**.
 
-Use **Remove Dynamics** to keep Loop. Choose **Refresh** to inspect the
+Use **Remove Dynamics** to keep Penner and Loop. Choose **Refresh** to inspect the
 selection. **Clear all expressions** also deletes hand-written expressions.
 See [Expression Composer](./expression-composer.md) for ownership, migration
 and recovery rules. Native acceptance is pending.

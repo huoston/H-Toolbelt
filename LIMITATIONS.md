@@ -126,6 +126,15 @@ Behavior worth knowing:
   depends on the chosen order.
 - **No sequencing by marker or audio track.** Not implemented.
 
+## Penner
+
+- [Penner](./docs/penner.md) covers every adjacent pair. It requires two
+  keys and uses one fixed preset per property. There is no selected-interval
+  targeting or velocity matching across joins.
+- Hold, roving keys, curved or automatic spatial paths, changing extra Z on
+  2D layers and unreadable geometry are refused. Spatial support is limited
+  to straight layer Position. AE may limit overshoot on bounded properties.
+
 ## Dynamics
 
 - **Requires 2+ keyframes.** Both effects scale the velocity going into a
@@ -137,9 +146,10 @@ Behavior worth knowing:
   eased gets the effect and a warning saying how many will not bounce.
 - **Short segments still bounce weakly.** A very short eased segment (for Easy Ease,
   under about 9 frames) keeps a little speed, so it is not refused.
-- **[Expression Composer](./docs/expression-composer.md)** manages one Dynamics
-  and one Loop stage per numeric 1D, 2D or 3D property. Native acceptance is
-  pending. No between-keyframe easing stage or arbitrary expression chaining.
+- **[Expression Composer](./docs/expression-composer.md)** manages up to one
+  Penner, one Dynamics and one Loop stage per numeric property. Dynamics
+  uses the original incoming velocity even with Penner. Native acceptance
+  is pending. Arbitrary expression chaining is unsupported.
 - Reapply a preset to retune it. Manual edits, unknown versions and ambiguous
   legacy sources are refused. External text stays intact even when disabled.
   **Clear all expressions** deliberately deletes external expressions too.
@@ -148,11 +158,11 @@ Behavior worth knowing:
 
 ## Loops
 
-- **Continue refuses an eased keyframe.** It keeps the speed of the last keyframe
+- **Continue checks the active base.** Without Penner it keeps the speed of the last keyframe
   (Out) or the first (In), and an eased one has almost none, so the expression would
   apply and nothing would move. A very short eased segment (for Easy Ease, under
   about 9 frames) still measures some speed and is not refused.
-- Loop alone uses native calls. With Dynamics, Continue estimates a one-sided
+- Loop alone uses native calls. With Penner or Dynamics, Continue estimates a one-sided
   slope inside the segment. It can differ from native extrapolation on curves.
   The endpoint segment must exceed 0.2 frames for the guard samples to fit.
 - Repetition can jump at window boundaries and excludes the final tail.

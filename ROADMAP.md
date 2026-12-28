@@ -55,11 +55,11 @@ The panel is organized into tabs, so this document is too.
   and Loop on one property. The [native gate](./docs/expression-composer-gate.md)
   covers playback, preservation and Undo for [issue #1](https://github.com/huoston/H-Toolbelt/issues/1).
 
-### Planned
+- **[Penner easings](./docs/penner.md)** add Back, Elastic and Bounce in
+  three directions to Dynamics → Between keyframes. The [manual gate](./docs/penner-gate.md)
+  covers Composer v2, migration and playback for [issue #2](https://github.com/huoston/H-Toolbelt/issues/2).
 
-- **Penner easings between keyframes.** Back, Elastic and Bounce (In, Out and
-  In-Out), so an eased arrival can still overshoot. They will appear as cards in the
-  Dynamics section. [Issue #2](https://github.com/huoston/H-Toolbelt/issues/2)
+### Planned
 
 - **Timing suite.** Five small tools that share one idea — putting keyframes and
   layers back on the frame grid:
@@ -227,8 +227,7 @@ technique is its own change.
    long scroll.
 2. **Loop Creator** — done. It reused tested expression machinery.
 3. **Expression Composer** ([issue #1](https://github.com/huoston/H-Toolbelt/issues/1)) — implemented for Dynamics and Loop, pending native verification.
-4. **Penner easings between keyframes** ([issue #2](https://github.com/huoston/H-Toolbelt/issues/2)) — they
-   become a stage of that same expression.
+4. **Penner easings between keyframes** ([issue #2](https://github.com/huoston/H-Toolbelt/issues/2)) — implemented as a Composer stage, pending native verification.
 5. **Frame-Rate Match** — one effect, one parameter; the smallest possible probe
    of "apply an effect and verify it exists first".
 6. **The rest of the Timing suite** — keyframe arithmetic, no new AE surface.

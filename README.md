@@ -20,8 +20,10 @@ These changes await native validation and are unreleased.
 
 - **[Easings](./docs/easings.md)** — Shapes the timing between keyframes with a
   curve, using After Effects' own keyframe easing — no expressions.
-- **[Dynamics](./docs/expressions.md)** — Adds a bounce or an elastic wobble after
-  each keyframe. It is an expression, scaled by the speed the property arrives with.
+- **[Dynamics](./docs/expressions.md)** — Choose **After keyframes** for a
+  velocity-driven response or **Between keyframes** for nine [Penner
+  easings](./docs/penner.md) across every adjacent interval. Preview first,
+  then apply explicitly.
 - **[Layer Sequencer](./docs/sequencing.md)** — Staggers the selected layers in
   time, one after another.
 - **[Loops](./docs/loop.md)** — Repeats the keyframed animation of a property beyond
@@ -61,12 +63,12 @@ Earlier versions are not supported because the panel needs the CEP 11 runtime
 
 ## In development
 
-- **[Expression Composer](./docs/expression-composer.md)** combines Dynamics and Loop
+- **[Expression Composer](./docs/expression-composer.md)** combines Penner, Dynamics and Loop
   in one expression with separate Apply and Remove actions. Native verification
   is [pending](./docs/expression-composer-gate.md).
   [Issue #1](https://github.com/huoston/H-Toolbelt/issues/1)
-- **Back, Elastic and Bounce easings between keyframes**, so an eased arrival can
-  still overshoot. [Issue #2](https://github.com/huoston/H-Toolbelt/issues/2)
+- **Back, Elastic and Bounce** support In, Out and In-Out even with Easy Ease.
+  The [native gate](./docs/penner-gate.md) is pending for [issue #2](https://github.com/huoston/H-Toolbelt/issues/2).
 - **[Shape Layer Magic](./docs/shape-layer-magic.md)** is hidden until the Shapes tab
   has more tools.
 
@@ -111,9 +113,9 @@ yarn typecheck     # type-check the ExtendScript host and the Svelte UI
 yarn smoke         # debug build + bundle symbol check + host ES3 check
 ```
 
-For the full Composer, Align and Anchor checks, install the locked Worker dependencies in
+For the full Composer, Penner, Align and Anchor checks, install the locked Worker dependencies in
 `telemetry` as well. Close After Effects and run
-`pwsh.exe -NoProfile -File scripts/validate-composer.ps1 -Align` from the root.
+`pwsh.exe -NoProfile -File scripts/validate-composer.ps1 -Penner` from the root.
 The last build is the minified panel. Local receipts stay in `LOCAL_DIAGNOSTICS`.
 
 On Windows, Vitest uses threads to avoid temporary module writes by the fork

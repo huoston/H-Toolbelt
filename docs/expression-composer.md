@@ -7,10 +7,11 @@ Unreleased. Native acceptance is pending for [issue #1](https://github.com/huost
 Select animated numeric properties and open **Dynamics** or **Loops**. Use
 **Refresh** after changing the selection or using Undo. The selection line
 reports the last host read. The controls keep your choices as you switch tools.
-Only **Apply dynamics** and **Apply loop** write those settings.
+Use **Apply dynamics**, **Apply Penner** or **Apply loop** to write settings.
 
-Each property keeps its own other stage, even in a mixed selection. Use
-**Remove Dynamics** or **Remove Loop** to remove one stage. Removing an absent
+Each property keeps its own other stages, even in a mixed selection. Use
+**Remove Penner**, **Remove Dynamics** or **Remove Loop** to remove one stage.
+The remaining configuration must pass its own guards. Removing an absent
 stage changes nothing. Removing the last one clears the expression. An edit
 that leaves a managed expression enables it, including on a previously disabled
 managed property.
@@ -20,12 +21,15 @@ including disabled ones. Review the selection before using it.
 
 ## Ownership and recovery
 
-The first line stores the version, keyframed base, Dynamics kind and parameters,
+The v2 first line stores the version, keyframed base, Penner ID, Dynamics kind and parameters,
 and Loop settings. A dash marks a missing stage. The complete source must match
 the canonical generator, allowing only CR, LF and CRLF normalization. Editing a
 comment or spacing can therefore make the expression ineligible.
 
-Only exact older Bounce, Elastic and Loop programs can be adopted. This includes
+Exact Composer v1 programs retain their original canonical body for recognition.
+Inspection leaves them intact. An edit writes v2, preserving the v1 program
+body for equivalent configurations without Penner. Only exact older standalone
+Bounce, Elastic and Loop programs can also be adopted. This includes
 custom positive Dynamics parameters that round-trip through the earlier decimal
 formatter (up to ten fractional places, below 10²¹). Invalid, ambiguous,
 unreadable, unknown-version and external expressions stay untouched. An edit
@@ -56,7 +60,14 @@ uses one argument. On the property itself, `valueAtTime(t)` samples the
 Dynamics samples `velocityAtTime` one tenth of a frame before the most recent
 key at the effective time. Native temporal easing remains part of the input.
 
-Loop alone emits the same native call as before. With Dynamics, the original
+With [Penner](./penner.md), resolve effective time, interpolate between
+stored keys, add the Dynamics response at that time, then apply any loop
+contribution. The original pre-expression velocity still scales Dynamics.
+Penner alone requires no incoming speed. The host checks Hold and spatial
+geometry on every interval and samples inside the first and last intervals
+after a write.
+
+Loop alone emits the same native call as before. With Dynamics or Penner, the original
 first and last key times are untouched. Out maps only later times, In only
 earlier times. The window contains all intervals for zero or the specified
 number of intervals from the selected end, clipped to the track. Counts are
@@ -68,9 +79,11 @@ floored and capped at 1000. Negative or nonfinite input uses zero.
   samples the corresponding endpoint.
 - **Offset** adds the signed number of cycles times the base displacement from
   start to end. Only the base displacement accumulates.
-- **Continue** omits the count. With Dynamics it extrapolates from the endpoint
+- **Continue** omits the count. With Dynamics or Penner it extrapolates from the endpoint
   using the slope between samples 0.1 and 0.2 frames inside the adjacent segment.
-  Both samples must fit. Out lets the final response decay in real time. In has
+  With Penner both probes use its curve. The interval must exceed 0.2 frames.
+  A stationary segment or speed below 10% of the segment average fails
+  preflight. Out lets the final response decay in real time. In has
   no earlier arrival. Curved segments can differ from native Continue.
 
 A repeat can jump. With just two keys there may be no overshoot inside the
@@ -78,6 +91,9 @@ window. Repeating a window excludes the tail after its final key. Include a
 moving interior key to see Dynamics repeat.
 
 ## Verification
+
+For the complete [Penner validation](./penner.md#reproducible-validation)
+use the `-Penner` switch and follow the [manual gate](./penner-gate.md).
 
 Close After Effects and run `pwsh.exe -NoProfile -File scripts/validate-composer.ps1`
 from the project root. The script replaces `dist`, runs the existing test,

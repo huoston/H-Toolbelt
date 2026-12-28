@@ -3,8 +3,9 @@
 ## What it does
 
 Repeats the keyframed animation of a property beyond its keyframes, with a loop
-expression. A Loop by itself uses the native call. When a Dynamics preset
-is present, the loop includes its response. Keyframes stay unchanged.
+expression. A Loop by itself uses the native call. Cycle, Ping-Pong and
+Offset repeat [Penner](./penner.md) and include any Dynamics response.
+Keyframes stay unchanged.
 
 Continue disables the keyframe count and omits it from the host call.
 
@@ -20,7 +21,7 @@ Continue disables the keyframe count and omits it from the host call.
 4. Click **Apply loop**, then play past the last keyframe (Out) or before the first (In).
    The layer must extend beyond the animation, or there is nothing to see.
 
-Use **Remove Loop** to keep Dynamics. Choose **Refresh** to inspect the
+Use **Remove Loop** to keep Penner and Dynamics. Choose **Refresh** to inspect the
 selection. **Clear all expressions** also deletes hand-written expressions.
 See [Expression Composer](./expression-composer.md) for ownership, migration
 and recovery rules. Native acceptance is pending.
@@ -36,7 +37,7 @@ The default is **Cycle**.
 | Cycle     | Plays the animation again from the start. Different endpoint values can cause a jump. |
 | Ping-Pong | Plays it forwards, then backwards, and repeats. |
 | Offset    | Repeats it, each time starting where the previous one ended. Good for walks, steps and rotation that keeps adding up. |
-| Continue  | Keeps moving forever at the speed of the last keyframe (Out) or the first (In). That keyframe must not be eased; otherwise there is no speed to continue and the property is skipped with a message. |
+| Continue  | Extrapolates from the last key (Out) or first key (In). With Penner, speed comes from that curve. A slow or stationary endpoint is refused. |
 
 ### Direction
 

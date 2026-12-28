@@ -7,7 +7,8 @@ the message tells you why.
 | Guide                              | What it covers                                                           |
 | ---------------------------------- | ------------------------------------------------------------------------ |
 | [Easings](./easings.md)            | Cubic-bezier keyframe easing from presets or the draggable curve editor. |
-| [Dynamics](./expressions.md)       | Apply or remove Bounce and Elastic independently of Loop. |
+| [Dynamics](./expressions.md)       | Add a velocity-driven response after keys. |
+| [Penner](./penner.md)              | Preview and apply Back, Elastic or Bounce between keys. |
 | [Layer Sequencer](./sequencing.md) | Staggering selected layers in time.                                      |
 | [Loops](./loop.md)                 | Repeating an animation beyond its keyframes with a loop expression.      |
 | [Anchor Point](./anchor-point.md)  | Moving a layer's anchor without the layer moving on screen.              |
@@ -25,13 +26,13 @@ See also:
 
 The About dialog keeps keyboard focus inside. Use Escape or Close to return
 to its button. In Dynamics and Loops, [Expression Composer](./expression-composer.md)
-keeps the other stage when you apply or remove one. **Clear all expressions** removes all expressions on
+keeps the other stages when you apply or remove one. **Clear all expressions** removes all expressions on
 the selected properties, including hand-written expressions. Review the
 selection first. If a message reports a partial edit, use Undo.
 
 Choose Motion or Transform. Below 460 px, use the Tool menu. At larger
 widths, use the rail. Each workspace keeps its settings. Scroll the controls
-while the action stays in view. The diagrams outside Easing are illustrations.
+while the action stays in view. Penner previews sample the selected function.
 
 For contributors, see [Adding a tool](./adding-a-tool.md).
 

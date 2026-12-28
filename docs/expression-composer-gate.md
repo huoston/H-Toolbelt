@@ -1,5 +1,8 @@
 # Expression Composer native gate
 
+For Composer v2, start with the [Penner gate](./penner-gate.md). The
+following checks cover the original Dynamics and Loop behavior.
+
 ## Short gate for the Rotation fix
 
 Open After Effects normally. In About, check that UI and host both match the

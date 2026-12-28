@@ -9,12 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added nine [Penner easings](./docs/penner.md) under Dynamics → Between
+  keyframes. Preview Back, Elastic or Bounce in each direction and apply
+  across all adjacent intervals. Composer v2 preserves native key data and
+  keeps each stage independently editable. Exact v1 programs migrate on
+  edit. [Native acceptance](./docs/penner-gate.md) is pending.
 - Added [Align v2](./docs/align.md) for independent top-level groups on one
   shape layer. Measure sharp rectangles, ellipses, sharp integer polystars
   and closed Bézier paths without stroke or effect extents. Verify group
   positions and bounds and attempt rollback on failure. Native checks pending.
-- Added [Expression Composer](./docs/expression-composer.md) for one Dynamics
-  and one Loop stage per animated property. Apply in either order, replace a
+- Added [Expression Composer](./docs/expression-composer.md) for one Penner,
+  Dynamics and Loop stage each per property. Apply in any order, replace a
   stage or remove it separately. Adopt exact legacy programs on edit and
   preserve external expressions. Native verification remains pending.
 - Added checked batch recovery and generated expression and host checks for
