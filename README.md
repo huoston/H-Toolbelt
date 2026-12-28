@@ -28,6 +28,9 @@ These changes await native validation and are unreleased.
   time, one after another.
 - **[Loops](./docs/loop.md)** — Repeats the keyframed animation of a property beyond
   its keyframes, with a loop expression.
+- **[Timing](./docs/timing.md)** — Apply Posterize Time to selected layers or
+  snap, reverse, retime and hold explicitly selected keys. Requires AE 22+.
+  Implemented in development, awaiting the [native gate](./docs/timing-gate.md).
 
 ### <img src="docs/assets/icons/tab-transform.svg" width="16" height="16" alt="Transform tab icon"> Transform
 
@@ -64,11 +67,11 @@ Earlier versions are not supported because the panel needs the CEP 11 runtime
 ## In development
 
 - **[Expression Composer](./docs/expression-composer.md)** combines Penner, Dynamics and Loop
-  in one expression with separate Apply and Remove actions. Native verification
-  is [pending](./docs/expression-composer-gate.md).
+  in one expression with separate Apply and Remove actions. The owner confirmed
+  Composer in AE. See the [extended checks](./docs/expression-composer-gate.md).
   [Issue #1](https://github.com/huoston/H-Toolbelt/issues/1)
 - **Back, Elastic and Bounce** support In, Out and In-Out even with Easy Ease.
-  The [native gate](./docs/penner-gate.md) is pending for [issue #2](https://github.com/huoston/H-Toolbelt/issues/2).
+  The owner confirmed the short [Penner gate](./docs/penner-gate.md) for [issue #2](https://github.com/huoston/H-Toolbelt/issues/2).
 - **[Shape Layer Magic](./docs/shape-layer-magic.md)** is hidden until the Shapes tab
   has more tools.
 

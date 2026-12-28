@@ -11,6 +11,7 @@ the message tells you why.
 | [Penner](./penner.md)              | Preview and apply Back, Elastic or Bounce between keys. |
 | [Layer Sequencer](./sequencing.md) | Staggering selected layers in time.                                      |
 | [Loops](./loop.md)                 | Repeating an animation beyond its keyframes with a loop expression.      |
+| [Timing](./timing.md)             | Match layer cadence or snap, reverse, retime and hold selected keys. |
 | [Anchor Point](./anchor-point.md)  | Moving a layer's anchor without the layer moving on screen.              |
 | [Align & Distribute](./align.md)   | Direct alignment and spacing for layers or supported shape groups.             |
 | [Install](./install.md)            | Installing, updating, uninstalling and troubleshooting.                  |

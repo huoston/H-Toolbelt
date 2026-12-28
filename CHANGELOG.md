@@ -9,19 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added [Motion → Timing](./docs/timing.md) with Frame-Rate Match,
+  Snap-to-Frame, Time Reverse, Retime % and Hold Frames. Each action checks
+  eligible layers or properties in a single batch with verified recovery.
+  [Native acceptance](./docs/timing-gate.md) is pending.
 - Added nine [Penner easings](./docs/penner.md) under Dynamics → Between
   keyframes. Preview Back, Elastic or Bounce in each direction and apply
   across all adjacent intervals. Composer v2 preserves native key data and
   keeps each stage independently editable. Exact v1 programs migrate on
-  edit. [Native acceptance](./docs/penner-gate.md) is pending.
+  edit. The owner confirmed the short [native gate](./docs/penner-gate.md).
 - Added [Align v2](./docs/align.md) for independent top-level groups on one
   shape layer. Measure sharp rectangles, ellipses, sharp integer polystars
   and closed Bézier paths without stroke or effect extents. Verify group
-  positions and bounds and attempt rollback on failure. Native checks pending.
+  positions and bounds and attempt rollback on failure. Owner confirmed Align v2 in AE.
 - Added [Expression Composer](./docs/expression-composer.md) for one Penner,
   Dynamics and Loop stage each per property. Apply in any order, replace a
   stage or remove it separately. Adopt exact legacy programs on edit and
-  preserve external expressions. Native verification remains pending.
+  preserve external expressions. Owner confirmed Composer in AE.
 - Added checked batch recovery and generated expression and host checks for
   both debug and minified panel builds.
 - Added selection inspection, independent consecutive runs, Pass through and
