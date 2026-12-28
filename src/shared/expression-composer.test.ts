@@ -4,13 +4,14 @@
  * Email: hello@huoston.art
  * Version: 0.2.0
  * Created: 2026-12-27
- * Modified: 2026-12-27
+ * Modified: 2026-12-28
  * License: GPL-3.0-or-later
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 import { runInNewContext } from "node:vm";
 import { parse } from "acorn";
 import { expect, it } from "vitest";
+import fixtures from "./composer-v1.json";
 import { DYNAMICS_PRESETS, oscillation } from "./dynamics";
 import { buildExpression } from "./expressions";
 import { buildLoopExpression, LOOP_TYPES, LOOP_DIRECTIONS } from "./loop";
@@ -38,9 +39,35 @@ it("commutes, round trips and edits only the requested stage", () => {
   expect(classify("value").kind).toBe("external");
 });
 
-it.each(["v2", "NaN", "Infinity", "-1", "1001", "1.5", "01", "1+0", "1 extra"])("rejects %s", field => {
-  const changed = field === "v2" ? text.replace("v1", field) : text.replace("out 1", "out " + field);
+it.each(["v3", "NaN", "Infinity", "-1", "1001", "1.5", "01", "1+0", "1 extra"])("rejects %s", field => {
+  const changed = field === "v3" ? text.replace("v2", field) : text.replace("out 1", "out " + field);
   expect(classify(changed).kind).toBe("modified");
+});
+
+it.each(Object.values(fixtures))("recognizes the literal v1 program and migrates only on edit %#", source => {
+  const result = classify(source);
+  if (result.kind !== "managed") throw new Error("Expected v1");
+  expect(result.config.version).toBe(1);
+  expect(compose(result.config)).toBe(source);
+  const migrated = edit(result.config, { stage: "loop", value: result.config.loop });
+  expect(migrated.version).toBe(2);
+  expect(compose(migrated).split("\n").slice(1)).toEqual(source.split("\n").slice(1));
+  for (const bad of [source + " ", source.replace("v1", "v2"), source.replace("v1", "v9"),
+    source.replace("\n", "\n "), source + "\n" + source]) expect(classify(bad).kind).toBe("modified");
+});
+
+it("preserves every other stage in any edit order and rejects forged Penner text", () => {
+  const add = { stage: "penner", value: "back-in" } as const;
+  const full = edit(both, add);
+  expect(edit(edit(edit(empty, add), loop), dyn)).toEqual(full);
+  expect(edit(full, { stage: "penner", value: null })).toEqual(both);
+  const replaced = edit(full, { stage: "penner", value: "bounce-in-out" });
+  const source = compose(replaced);
+  expect(classify(source)).toEqual({ kind: "managed", config: replaced });
+  for (const bad of [source.replace("bounce-in-out", "back-out"), source.replace("bounce-in-out", "unknown"),
+    source.replace("v2", "v1"), source.replace("11*x", "12*x"), source.replace(" | end", " | back-in | end")]) {
+    expect(classify(bad).kind).toBe("modified");
+  }
 });
 
 it("requires the full canonical document", () => {
