@@ -2,39 +2,34 @@
 
 ## What it does
 
-Moves a layer's anchor point to one of nine positions on its bounding box —
-corners, edge midpoints, or center — and compensates `position` so your work is
-preserved. Moving an anchor normally shifts the layer, because `position` is
-measured from the anchor; this tool cancels that shift, including at non-100%
-scale and non-zero rotation, where a naive correction visibly slips.
+One click moves the pivot on every eligible selected layer. Each layer uses
+its own bounding box at the current frame. For example, **Bottom center**
+places each pivot halfway along that layer's bottom edge. Unselected layers
+stay untouched.
 
-**One grid handles both static and animated layers.** The tool detects animation
-itself, so you never have to know in advance which case you have:
-
-- **Static layer** — the layer does not move on screen at all.
-- **Animated layer** — the whole position track shifts by one vector, so the
-  **motion path keeps its shape, its keyframe count and its eases**. A layer with
-  animated rotation or scale then pivots around the new point, which is normally
-  the reason you moved the anchor.
-
-This was two separate sections until v0.2.0 (Anchor Point and Re-pivot). They are
-one tool now.
+- **Static artwork** stays in place through Position compensation, including
+  on rotated and scaled layers.
+- **Animated Position** shifts by one constant offset. The path keeps its
+  shape, key count, timing and eases. Animated rotation or scale uses the
+  new pivot, so other frames may look different.
 
 ## How to use
 
-1. Select one or more layers, or shape groups inside shape layers (one group per
-   layer).
-2. Park the playhead on a frame where the layer looks right. Text and animated
-   layers are measured at the current frame.
-3. Select one of the nine cells. Check the pivot diagram and press **Move anchor**.
+1. Select whole layer rows in the timeline. Deselect groups under Contents.
+2. Park the playhead on the frame to measure.
+3. Click a grid button or focus it and press Enter or Space. The edit runs
+   immediately. Check the message for applied and skipped targets.
+4. To reverse the entire batch, focus the timeline and use Undo once. Each
+   subsequent edit has its own Undo step.
 
-To retarget a **shape group** instead of the whole layer, select the group (for
-example `Rectangle 1`) inside a shape layer before clicking. If any shape group
-is selected, the tool operates on groups rather than layers.
+Selecting any **shape group** under Contents switches the entire operation to
+groups. A refusal leaves the owning layer alone. Anchor Point still requires
+exactly one top-level group in each shape layer, with a static transform,
+zero rotation and nonzero scale. Align's multi-group support is separate.
 
-## Options
+## Grid actions
 
-The 3×3 grid, in reading order:
+The buttons follow reading order.
 
 | Cell | Position       | Cell | Position        | Cell | Position        |
 | ---- | -------------- | ---- | --------------- | ---- | --------------- |
@@ -42,8 +37,11 @@ The 3×3 grid, in reading order:
 | ←    | `middle-left`  | •    | `center`        | →    | `middle-right`  |
 | ↙    | `bottom-left`  | ↓    | `bottom-center` | ↘    | `bottom-right`  |
 
-There are no parameters. The center cell is highlighted as the most common
-target.
+The diagram starts at Center and illustrates the last request, even if some
+targets were skipped. It never reads the selection. Changing focus, selection
+or workspace leaves the artwork alone. The grid stays disabled while waiting
+for After Effects, including after the five-second notice. If the outcome is
+unknown, inspect the project before repeating an edit.
 
 ## When it refuses (and why)
 
@@ -51,9 +49,9 @@ Refusal messages name the layer and its `matchName`, so an unexpected refusal
 identifies itself — for example
 `Expression on position: skipped (Ball) [ADBE AV Layer]`.
 
-When several layers are skipped, the panel reports the count plus the most common
-reason: `Skipped 3 layer(s): <reason>`, or
-`Applied to 2 layer(s); skipped 1: <reason>`.
+The panel shows the host's counts and distinct reasons, for example
+`Applied to 2 layer(s); skipped 1: <reason>`. An anchor already at the
+requested point counts as skipped. Follow any recovery warning to use Undo.
 
 ### Layer mode
 
@@ -62,7 +60,7 @@ reason: `Skipped 3 layer(s): <reason>`, or
 | `Open a composition first.`                       | No composition is active.                                                                       | Open or select a comp.                                                      |
 | `Select one or more layers first.`                | Nothing is selected.                                                                            | Select at least one layer.                                                  |
 | `Camera/Light has no bounds`                      | Cameras and lights have no source rectangle at all.                                             | Nothing to do — these layers have no bounding box to anchor to.             |
-| `Animated anchor: skipped`                        | The anchor itself is keyframed, so there is no single anchor to retarget.                       | Remove the anchor keyframes, apply, then re-animate if you need to.         |
+| `Animated anchor: skipped`                        | The anchor has keyframes or an enabled expression. | Use a static anchor. |
 | `Expression on position: skipped`                 | An expression would override the write, so the tool would report success while nothing moved.   | Disable or bake the expression, apply, then restore it.                     |
 | `Anchor already at this point: skipped`           | Not a failure — the anchor is already there, so there is nothing to change.                      | Nothing.                                                                    |
 | `Separated position dimensions: skipped`          | Position is split into separate X/Y properties, which a combined write cannot reach.            | Re-join dimensions, apply, then separate again if you need to.              |
@@ -84,7 +82,7 @@ Group mode is reported with the noun "shape group", e.g.
 | `No reliable bounding box for a group in a multi-group layer: skipped` | After Effects exposes no per-group bounding box. It can only be derived when the layer holds exactly one top-level group. | Split the groups into separate shape layers, or anchor the layer itself. |
 | `Rotated group has no reliable bounding box: skipped`               | Un-rotating the layer's axis-aligned rectangle yields a box larger than the real content.                 | Zero the group's rotation, apply, then restore it.                 |
 | `Not a shape layer: skipped`                                        | The selected group's owning layer is not a shape layer.                                                   | Select a group inside an actual shape layer.                       |
-| `Animated anchor/position: skipped` / `Animated scale/rotation: skipped` | The group transform is keyframed.                                                                    | Remove keyframes, apply, re-animate.                               |
+| `Animated anchor/position: skipped` / `Animated scale/rotation: skipped` | The group transform has keyframes or an enabled expression. | Use a static group transform. |
 | `Zero group scale: skipped`                                         | A zero scale cannot be inverted.                                                                          | Give the group a non-zero scale.                                   |
 | `No group transform` / `No group anchor/position` / `No shape contents` / `Unreadable group transform` | Expected shape properties were missing or unreadable.                  | Unusual; please open an issue.                                     |
 
@@ -97,14 +95,21 @@ Group mode is reported with the noun "shape group", e.g.
 - **The refusals are deliberate, not missing features.** Each one marks a case
   where the compensation would be wrong rather than merely unsupported. A layer
   that silently ends up in the wrong place is worse than one that says no.
-- **On an animated layer the path is preserved, not the pixels.** The offset is
-  evaluated at the current time, so the layer does not jump at the frame you are
-  looking at — but a layer with animated rotation renders differently on other
-  frames, because it now turns about the new anchor. Preserving the old picture
-  would mean preserving the old pivot, which is the thing you asked to change.
-- **The keyframe count never changes.** The tool shifts values; it does not add,
-  remove or resample keyframes, and it never touches their times.
 - **Parenting needs no special handling.** The compensation keeps the layer's own
   transform output identical for every point in layer space, so whatever the
   parent chain does to that output is unchanged.
-- The whole operation is a single undo step, however many layers were affected.
+
+## Validation
+
+With After Effects closed, run the [full validation](./align.md#validation-contract)
+from the project root on Windows.
+
+```powershell
+pwsh.exe -NoProfile -File scripts/validate-composer.ps1 -Align
+```
+
+Both debug and release checks call the built `setAnchorPoint` export with
+three selected layer fixtures and one unselected layer. They check each pivot,
+Position and Undo grouping before the next build can replace the bundle.
+Controlled tests cannot establish native behavior. Complete the
+[Anchor Point native gate](./anchor-gate.md) separately.

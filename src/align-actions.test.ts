@@ -58,7 +58,7 @@ it("holds the lock through an unknown outcome and accepts the eventual reply", a
   expect(state.isError).toBe(true);
 });
 
-it("binds edits only to action clicks and leaves other workspaces explicit", () => {
+it("binds Align and Anchor edits only to action clicks and leaves other workspaces explicit", () => {
   const panel = (name: string) => readFileSync("src/js/main/tools/" + name + ".svelte", "utf8");
   const source = panel("AlignPanel");
   expect(source.match(/runAlign\(/g)).toHaveLength(2);
@@ -68,7 +68,16 @@ it("binds edits only to action clicks and leaves other workspaces explicit", () 
   expect(source).toContain('onclick={() => { state.reference = target.id; state.feedback = ""; }}');
   expect(source.match(/aria-pressed/g)).toHaveLength(1);
   expect(source).not.toMatch(/\$effect|onMount|evalTS|ActionBar|<select/);
-  for (const other of ["AnchorPanel", "SequencePanel", "EasingsPanel", "ComposerActions"]) {
+  const anchor = panel("AnchorPanel");
+  expect(anchor).toContain("{#each ANCHOR_POINTS as option}");
+  expect(anchor.match(/runAnchor\(/g)).toHaveLength(1);
+  expect(anchor).toContain("onclick={() => runAnchor(state, option)}");
+  expect(anchor).toContain("disabled={state.busy || !active}");
+  expect(anchor).toContain("aria-label={POINT_NAMES[option.id]}");
+  expect(anchor).toContain("title={POINT_NAMES[option.id]}");
+  expect(anchor).not.toMatch(/\$effect|onMount|evalTS|ActionBar|aria-pressed|onkey|onfocus|Move anchor/);
+  for (const other of ["SequencePanel", "EasingsPanel", "ComposerActions"]) {
     expect(panel(other)).toContain("<ActionBar");
   }
+  expect(readFileSync("src/js/main/ActionBar.svelte", "utf8")).toContain('onclick={apply}>{label}</button>');
 });

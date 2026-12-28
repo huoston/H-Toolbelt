@@ -2,12 +2,18 @@
  * Author: Dr. Huoston Rodrigues
  * Website: https://huoston.art/
  * Email: hello@huoston.art
+ * Version: 0.2.0
+ * Created: 2026-12-27
+ * Modified: 2026-12-28
  * License: GPL-3.0-or-later
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 import { runInNewContext } from "node:vm";
 import { afterEach, expect, it, vi } from "vitest";
-import { buildInfo, evalTS, initBolt } from "./js/lib/utils/bolt";
+import { buildInfo, csi, evalTS, initBolt } from "./js/lib/utils/bolt";
+import { runAnchor } from "./js/main/tools/anchorAction";
+import type { AnchorState } from "./js/main/tools/anchorAction";
+import { ANCHOR_POINTS } from "./shared/anchor";
 
 const { engine, namespace } = vi.hoisted(() => ({
   engine: {} as Record<string, unknown>, namespace: "com.huoston.htoolbelt",
@@ -24,7 +30,65 @@ vi.mock("./js/lib/cep/csinterface", () => ({
 vi.mock("./js/lib/cep/vulcan", () => ({ default: class {} }));
 vi.mock("./js/lib/cep/node", () => ({ fs: { existsSync: () => true } }));
 vi.mock("./js/lib/utils/init-cep", () => ({ initializeCEP: vi.fn() }));
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function anchorPanel() {
+  vi.stubGlobal("window", { cep: {} });
+  const setAnchorPoint = vi.fn(() => ({ applied: 2, message: "Applied to 2 layer(s); skipped 1: Camera" }));
+  engine.evalFile = () => { engine[namespace] = { hostBuild: () => "HTB-test", setAnchorPoint }; };
+  initBolt(false);
+  const state: AnchorState = { point: ANCHOR_POINTS[4], busy: false, feedback: "", isError: false };
+  return { state, setAnchorPoint };
+}
+
+it.each(ANCHOR_POINTS)("sends just $id through the typed Anchor dispatcher", async point => {
+  const { state, setAnchorPoint } = anchorPanel();
+  expect(setAnchorPoint).not.toHaveBeenCalled();
+  const pending = runAnchor(state, point);
+  expect(state.busy).toBe(true);
+  await runAnchor(state, ANCHOR_POINTS[0]);
+  await pending;
+  expect(setAnchorPoint.mock.calls).toEqual([[point.id]]);
+  expect(state.point.id).toBe(point.id);
+  expect(state.feedback).toBe("Applied to 2 layer(s); skipped 1: Camera");
+  expect(state.busy).toBe(false);
+});
+
+it.each([
+  ['{"applied":0,"message":"Anchor already at this point: skipped"}', false, "Anchor already at this point: skipped"],
+  ['{"applied":0,"message":"No bounding box available"}', false, "No bounding box available"],
+  ['{"applied":1}', true, "Invalid host response. Outcome unknown."],
+  ["invalid JSON", true, "Unreadable host response. Outcome unknown."],
+  ['{"name":"Error","message":"Host failed"}', true, "Host failed"],
+] as const)("keeps the Anchor grid locked until the callback returns %s", async (raw, isError, feedback) => {
+  vi.useFakeTimers();
+  const { state, setAnchorPoint } = anchorPanel();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  let reply!: (value: string) => void;
+  const bridge = vi.spyOn(csi, "evalScript").mockImplementationOnce((_, callback) => { reply = callback; });
+  const pending = runAnchor(state, ANCHOR_POINTS[7]);
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(state.feedback).toContain("Outcome unknown");
+  expect(state.busy).toBe(true);
+  await runAnchor(state, ANCHOR_POINTS[0]);
+  expect(state.point.id).toBe("bottom-center");
+  expect(bridge).toHaveBeenCalledTimes(1);
+  reply(raw);
+  await pending;
+  expect(state.busy).toBe(false);
+  expect(state.isError).toBe(isError);
+  if (isError) expect(state.feedback).toContain(feedback);
+  else expect(state.feedback).toBe(feedback);
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(bridge).toHaveBeenCalledTimes(1);
+  await runAnchor(state, ANCHOR_POINTS[0]);
+  expect(setAnchorPoint.mock.calls).toEqual([["top-left"]]);
+  expect(state.isError).toBe(false);
+});
 
 it("requires a fresh matching host and checks it again before Apply", async () => {
   vi.stubGlobal("window", { cep: {} });

@@ -88,6 +88,8 @@ const REQUIRED_TOKENS = [
   '"pingpong"',
   '"continue"',
   '"Ping-Pong"',
+  "setAnchorPoint",
+  '"bottom-center"',
   // shared/align — ALIGN_MODES / ALIGN_TARGETS ids sent to the host.
   "alignLayers",
   "distributeLayers",
