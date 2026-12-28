@@ -41,6 +41,8 @@ const hash = createHash("sha256");
 for (const file of [
   "vite.config.ts", "vite.es.config.ts", "src/shared/shared.ts", "src/shared/easing.ts",
   "src/shared/easing-plan.ts", "src/jsx/index.ts", "src/jsx/lib/json2.js", "src/jsx/aeft/aeft.ts", "src/jsx/aeft/easing.ts",
+  "src/shared/align.ts", "src/shared/anchor.ts", "src/shared/path-bounds.ts",
+  "src/jsx/aeft/align.ts", "src/jsx/aeft/align-groups.ts", "src/js/main/tools/AlignPanel.svelte",
   "src/shared/expression-composer.ts", "src/shared/arrival.ts", "src/shared/dynamics.ts",
   "src/shared/expressions.ts", "src/shared/loop.ts", "src/jsx/aeft/expression-write.ts",
   "src/jsx/aeft/expressions.ts", "src/jsx/aeft/loop.ts", "src/js/main/ActionBar.svelte",

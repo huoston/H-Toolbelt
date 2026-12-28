@@ -31,7 +31,7 @@
  * Email: hello@huoston.art
  * Version: 0.2.0
  * Created: 2026-07-29
- * Modified: 2026-11-05
+ * Modified: 2026-12-28
  * License: GPL-3.0-or-later
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -413,7 +413,7 @@ export const distributeToBounds = (
 
   const order: number[] = [];
   for (let i = 0; i < items.length; i++) order.push(i);
-  order.sort((a, b) => items[a].center - items[b].center);
+  order.sort((a, b) => items[a].center - items[b].center || a - b);
 
   const firstIndex = order[0];
   const lastIndex = order[order.length - 1];
@@ -440,7 +440,7 @@ export const distributeCenters = (centers: number[]): number[] => {
   // layers happen to sit first in the timeline.
   const order: number[] = [];
   for (let i = 0; i < centers.length; i++) order.push(i);
-  order.sort((a, b) => centers[a] - centers[b]);
+  order.sort((a, b) => centers[a] - centers[b] || a - b);
 
   const first = centers[order[0]];
   const last = centers[order[order.length - 1]];
@@ -451,3 +451,39 @@ export const distributeCenters = (centers: number[]): number[] => {
   }
   return out;
 };
+
+
+export type AlignAction = AlignMode | DistributeAxis;
+
+/** A null frame means Selection. The caller checks distribution minimums. */
+export function planMoves(boxes: Aabb[], action: AlignAction, frame: Aabb | null): Vec2[] {
+  const moves: Vec2[] = [];
+  if (action !== "x" && action !== "y") {
+    const target = frame || unionAabb(boxes);
+    for (let i = 0; i < boxes.length; i++) moves.push(alignDelta(boxes[i], target, action));
+    return moves;
+  }
+
+  const horizontal = action === "x";
+  const centers: number[] = [];
+  const items: DistributeItem[] = [];
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    const center = horizontal ? centerX(b) : centerY(b);
+    const half = horizontal ? (b.maxX - b.minX) / 2 : (b.maxY - b.minY) / 2;
+    centers.push(center);
+    items.push({ center, half });
+  }
+  let targets: number[];
+  if (frame) {
+    targets = distributeToBounds(items, horizontal ? frame.minX : frame.minY,
+      horizontal ? frame.maxX : frame.maxY);
+  } else {
+    targets = distributeCenters(centers);
+  }
+  for (let i = 0; i < targets.length; i++) {
+    const shift = targets[i] - centers[i];
+    moves.push(horizontal ? [shift, 0] : [0, shift]);
+  }
+  return moves;
+}

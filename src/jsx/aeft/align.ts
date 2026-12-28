@@ -38,7 +38,7 @@
  * Email: hello@huoston.art
  * Version: 0.2.0
  * Created: 2026-07-29
- * Modified: 2026-11-05
+ * Modified: 2026-12-28
  * License: GPL-3.0-or-later
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -46,23 +46,19 @@
 import {
   MIN_DISTRIBUTE_LAYERS,
   MIN_DISTRIBUTE_TO_BOUNDS,
-  alignDelta,
+  planMoves,
   compAabb,
-  distributeCenters,
-  distributeToBounds,
   findAlignMode,
   findAlignTo,
   findDistributeAxis,
   isFiniteAabb,
   isFiniteDelta,
   layerAabb,
-  unionAabb,
 } from "../../shared/align";
 import type {
   Aabb,
-  AlignMode,
-  DistributeAxis,
-  DistributeItem,
+  AlignAction,
+  AlignTo,
 } from "../../shared/align";
 import {
   isZeroOffset,
@@ -71,7 +67,10 @@ import {
 } from "../../shared/anchor";
 import type { PositionKey, SourceRect, Vec2 } from "../../shared/anchor";
 
+import { tryGroupAction } from "./align-groups";
+
 export interface AlignResult {
+  unchanged?: boolean;
   applied: number;
   message: string;
 }
@@ -96,21 +95,6 @@ const BOUNDED_LAYER_TYPES = [MN_LAYER_VECTOR, MN_LAYER_TEXT, MN_LAYER_AV];
 const NO_COMP_MESSAGE = "Open a composition first.";
 const NO_SELECTION_MESSAGE = "Select one or more layers first.";
 const BAD_COMP_BOUNDS_MESSAGE = "Could not read composition bounds.";
-
-/**
- * Shown when the selection is shape groups inside a layer rather than layers.
- *
- * After Effects exposes no per-group bounding box to scripting —
- * `sourceRectAtTime` reports the whole layer — which is the same wall the shape
- * flatten work hit. Without this the tool would either report "Select 3+ layers"
- * (true but baffling, since the user selected three things) or, worse, silently
- * align the whole layer when the user asked to align the shapes inside it.
- */
-const SHAPES_IN_LAYER_MESSAGE =
-  "Aligning shapes within a layer isn't supported yet - select layers instead.";
-
-/** A shape group inside a shape layer's Contents. */
-const MN_VECTOR_GROUP = "ADBE Vector Group";
 
 /* -------------------------------------------------------------------------- */
 /* Refusal accumulation                                                        */
@@ -234,33 +218,6 @@ const numAtTime = (p: Property | null, t: number, fallback: number): number => {
   } catch (e) {
     return fallback;
   }
-};
-
-/**
- * How many shape groups are selected across the comp's selected layers.
- *
- * Selecting a group inside a shape layer also selects its layer, so the layer
- * count alone cannot tell the two intents apart; this can.
- */
-const countSelectedShapeGroups = (comp: CompItem): number => {
-  let n = 0;
-  const layers = comp.selectedLayers;
-  for (let li = 0; li < layers.length; li++) {
-    let sel: PropertyBase[];
-    try {
-      sel = layers[li].selectedProperties;
-    } catch (e) {
-      continue;
-    }
-    for (let pi = 0; pi < sel.length; pi++) {
-      try {
-        if (sel[pi].matchName === MN_VECTOR_GROUP) n++;
-      } catch (e) {
-        // Unreadable property; not a group as far as we can tell.
-      }
-    }
-  }
-  return n;
 };
 
 /**
@@ -493,196 +450,69 @@ const shiftPosition = (
 /* Entry points                                                               */
 /* -------------------------------------------------------------------------- */
 
-/**
- * Align the selected layers to the composition frame or to their own combined
- * bounds.
- */
 export const alignLayers = (mode: string, alignTo: string): AlignResult => {
-  const resolvedMode = findAlignMode(mode);
-  if (!resolvedMode) {
-    return { applied: 0, message: "Unknown align mode: " + mode };
-  }
-
-  const resolvedTarget = findAlignTo(alignTo);
-  if (!resolvedTarget) {
-    return { applied: 0, message: "Unknown align target: " + alignTo };
-  }
-
-  const comp = app.project.activeItem;
-  if (!(comp instanceof CompItem)) {
-    return { applied: 0, message: NO_COMP_MESSAGE };
-  }
-
-  // Shape groups take priority over their layer, as in Anchor Point: a user who
-  // selected three polystars means those, not the layer holding them. Say so
-  // rather than quietly aligning the layer instead.
-  if (countSelectedShapeGroups(comp) > 0) {
-    return { applied: 0, message: SHAPES_IN_LAYER_MESSAGE };
-  }
-
-  // Resolve the target before touching anything. A comp whose bounds cannot be
-  // read is a refusal, not an alignment to nowhere.
-  let target: Aabb | null = null;
-  if (resolvedTarget === "comp") {
-    target = compTarget(comp);
-    if (!target) {
-      return { applied: 0, message: BAD_COMP_BOUNDS_MESSAGE };
-    }
-  }
-
-  const skips = newSkipLog();
-  let applied = 0;
-
-  app.beginUndoGroup("H-Toolbelt: Align (" + resolvedMode + ")");
-  try {
-    // Measure everything first: the selection target is the union of the boxes
-    // as they are now, and reading it after moving the first layer would chase
-    // a target that keeps moving.
-    const measured = measureSelection(comp, skips);
-
-    if (measured.length > 0) {
-      if (!target) {
-        const boxes: Aabb[] = [];
-        for (let i = 0; i < measured.length; i++) boxes.push(measured[i].box);
-        target = unionAabb(boxes);
-      }
-
-      for (let i = 0; i < measured.length; i++) {
-        const m = measured[i];
-        const delta = alignDelta(m.box, target, resolvedMode as AlignMode);
-        if (shiftPosition(m.positionProp, delta, comp.time)) {
-          applied++;
-        } else {
-          addSkip(skips, "Unreadable position values: skipped " + describeLayer(m.layer));
-        }
-      }
-    }
-  } finally {
-    app.endUndoGroup();
-  }
-
-  return {
-    applied: applied,
-    message: buildMessage(applied, "Aligned", NO_SELECTION_MESSAGE, skips),
-  };
+  const action = findAlignMode(mode);
+  if (!action) return { applied: 0, message: "Unknown align mode: " + mode };
+  const target = findAlignTo(alignTo);
+  if (!target) return { applied: 0, message: "Unknown align target: " + alignTo };
+  return runAction(action, target);
 };
 
-/**
- * Space the selected layers evenly along an axis, by their box centres.
- *
- * The Align-to toggle governs this as much as it governs alignment, and the two
- * modes answer different questions:
- *
- *   - **Selection** — the two extremes stay exactly where the user put them and
- *     everything between is spread evenly. Tidying, not rearranging.
- *   - **Comp** — the outermost layer on each side is pushed until its edge
- *     touches the composition frame, and the rest spread between. Laying out,
- *     not tidying.
- *
- * That is also why the minimums differ: spreading *within* a selection needs
- * something between the two ends to move (3), while spreading *across the comp*
- * moves the ends themselves, so two layers is already meaningful.
- */
-export const distributeLayers = (
-  axis: string,
-  distributeTo: string
-): AlignResult => {
-  const resolvedAxis = findDistributeAxis(axis);
-  if (!resolvedAxis) {
-    return { applied: 0, message: "Unknown distribute axis: " + axis };
-  }
+export const distributeLayers = (axis: string, distributeTo: string): AlignResult => {
+  const action = findDistributeAxis(axis);
+  if (!action) return { applied: 0, message: "Unknown distribute axis: " + axis };
+  const target = findAlignTo(distributeTo);
+  if (!target) return { applied: 0, message: "Unknown distribute target: " + distributeTo };
+  return runAction(action, target);
+};
 
-  const resolvedTarget = findAlignTo(distributeTo);
-  if (!resolvedTarget) {
-    return { applied: 0, message: "Unknown distribute target: " + distributeTo };
-  }
-
+function runAction(action: AlignAction, target: AlignTo): AlignResult {
   const comp = app.project.activeItem;
-  if (!(comp instanceof CompItem)) {
-    return { applied: 0, message: NO_COMP_MESSAGE };
-  }
-
-  // The case that used to answer "Select 3+ layers" to someone who had just
-  // selected three shapes. Their selection was not too small; it was the wrong
-  // kind of thing, and only this message says so.
-  if (countSelectedShapeGroups(comp) > 0) {
-    return { applied: 0, message: SHAPES_IN_LAYER_MESSAGE };
-  }
-
-  const toComp = resolvedTarget === "comp";
-  const horizontal = (resolvedAxis as DistributeAxis) === "x";
-
-  // Resolve the frame before touching anything, as the align path does: a comp
-  // whose bounds cannot be read is a refusal, not a spread across nowhere.
+  if (!(comp instanceof CompItem)) return { applied: 0, message: NO_COMP_MESSAGE };
   let frame: Aabb | null = null;
-  if (toComp) {
+  if (target === "comp") {
     frame = compTarget(comp);
-    if (!frame) {
-      return { applied: 0, message: BAD_COMP_BOUNDS_MESSAGE };
-    }
+    if (!frame) return { applied: 0, message: BAD_COMP_BOUNDS_MESSAGE };
+  }
+  const distributing = action === "x" || action === "y";
+  let minimum = 1;
+  if (distributing) minimum = frame ? MIN_DISTRIBUTE_TO_BOUNDS : MIN_DISTRIBUTE_LAYERS;
+  const verb = distributing ? "Distributed" : "Aligned";
+  const undo = "H-Toolbelt: " + (distributing ? "Distribute" : "Align") + " (" + action + ")";
+  const groups = tryGroupAction(comp, action, frame, minimum, verb, undo);
+  if (groups) return groups;
+
+  const skips = newSkipLog();
+  const measured = measureSelection(comp, skips);
+  let empty = NO_SELECTION_MESSAGE;
+  if (distributing) empty = "Select " + minimum + "+ layers to distribute.";
+  if (measured.length < minimum) {
+    if (distributing && skips.total) empty += " Skipped " + skips.total + ": " + predominantReason(skips);
+    if (!distributing) empty = buildMessage(0, verb, empty, skips);
+    return { applied: 0, message: "Layers · " + empty };
   }
 
-  const minimum = toComp ? MIN_DISTRIBUTE_TO_BOUNDS : MIN_DISTRIBUTE_LAYERS;
-  const tooFew = "Select " + minimum + "+ layers to distribute.";
-  const skips = newSkipLog();
+  const boxes: Aabb[] = [];
+  for (let i = 0; i < measured.length; i++) boxes.push(measured[i].box);
+  const moves = planMoves(boxes, action, frame);
   let applied = 0;
-
-  app.beginUndoGroup(
-    "H-Toolbelt: Distribute (" + resolvedAxis + ", " + resolvedTarget + ")"
-  );
+  let opened = false;
   try {
-    const measured = measureSelection(comp, skips);
-
-    if (measured.length < minimum) {
-      // Not an error worth a skip log entry: the user simply picked too few.
-      return {
-        applied: 0,
-        message:
-          skips.total > 0
-            ? tooFew + " Skipped " + skips.total + ": " + predominantReason(skips)
-            : tooFew,
-      };
-    }
-
-    const centers: number[] = [];
-    const items: DistributeItem[] = [];
     for (let i = 0; i < measured.length; i++) {
-      const b = measured[i].box;
-      const center = horizontal ? (b.minX + b.maxX) / 2 : (b.minY + b.maxY) / 2;
-      const half = horizontal
-        ? (b.maxX - b.minX) / 2
-        : (b.maxY - b.minY) / 2;
-      centers.push(center);
-      items.push({ center: center, half: half });
-    }
-
-    // Positional results either way: `targets[i]` belongs to `measured[i]`.
-    const targets = toComp
-      ? distributeToBounds(
-          items,
-          horizontal ? (frame as Aabb).minX : (frame as Aabb).minY,
-          horizontal ? (frame as Aabb).maxX : (frame as Aabb).maxY
-        )
-      : distributeCenters(centers);
-
-    for (let i = 0; i < measured.length; i++) {
-      const shift = targets[i] - centers[i];
-      const delta: Vec2 = horizontal ? [shift, 0] : [0, shift];
-      if (shiftPosition(measured[i].positionProp, delta, comp.time)) {
+      const m = measured[i];
+      if (!opened && isFiniteDelta(moves[i]) && !isZeroOffset(moves[i])) {
+        app.beginUndoGroup(undo);
+        opened = true;
+      }
+      if (shiftPosition(m.positionProp, moves[i], comp.time)) {
         applied++;
       } else {
-        addSkip(
-          skips,
-          "Unreadable position values: skipped " + describeLayer(measured[i].layer)
-        );
+        addSkip(skips, "Unreadable position values: skipped " + describeLayer(m.layer));
       }
     }
   } finally {
-    app.endUndoGroup();
+    if (opened) app.endUndoGroup();
   }
-
-  return {
-    applied: applied,
-    message: buildMessage(applied, "Distributed", tooFew, skips),
-  };
-};
+  if (!opened && !skips.total) return { applied: 0, unchanged: true, message: "Layers · Already in place." };
+  return { applied, message: "Layers · " + buildMessage(applied, verb, empty, skips) };
+}
