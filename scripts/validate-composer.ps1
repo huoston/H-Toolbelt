@@ -6,7 +6,7 @@
 # Modified: 2026-12-28
 # License: GPL-3.0-or-later
 # SPDX-License-Identifier: GPL-3.0-or-later
-param([switch]$Align)
+param([switch]$Align, [switch]$Penner)
 
 $ErrorActionPreference = "Stop"
 Push-Location (Split-Path -Parent $PSScriptRoot)
@@ -16,7 +16,13 @@ try {
     $title = "Expression Composer"
     $entrypoint = "pwsh.exe -NoProfile -File scripts/validate-composer.ps1"
     $checks = @("check:es3", "easing", "composer")
-    if ($Align) {
+    if ($Penner) {
+        $prefix = "P24_PENNER"
+        $gate = "docs/penner-gate.md"
+        $title = "Penner easings"
+        $entrypoint += " -Penner"
+        $checks += "penner-bridge", "align", "anchor"
+    } elseif ($Align) {
         $prefix = "P23_ALIGN_V2"
         $gate = "docs/align-gate.md"
         $title = "Align v2 and Anchor Point"
@@ -56,6 +62,8 @@ try {
             }
             if ($step -eq "worker") {
                 yarn.cmd --cwd telemetry typecheck 2>&1 | Tee-Object -FilePath $log -Append
+            } elseif ($step -eq "penner-bridge") {
+                yarn.cmd test src/bridge.test.ts --mode penner 2>&1 | Tee-Object -FilePath $log -Append
             } elseif ($step -in "easing", "composer", "align", "anchor") {
                 node "scripts/check-$step.mjs" 2>&1 | Tee-Object -FilePath $log -Append
             } else {
@@ -65,6 +73,13 @@ try {
         }
         $manifest.build_id = (Select-String -Path $log -Pattern 'Generated composer checks passed (HTB-[a-f0-9]{12})' |
             Select-Object -Last 1).Matches[0].Groups[1].Value
+        if ($Penner) {
+            foreach ($check in "Generated Penner checks passed", "Built Penner bridge passed") {
+                if (@(Select-String -Path $log -SimpleMatch "$check $($manifest.build_id)").Count -ne 2) {
+                    throw "Missing matching debug and release results for $check"
+                }
+            }
+        }
         $manifest.status = "success"
     } catch {
         $manifest.errors = @($_.Exception.Message)

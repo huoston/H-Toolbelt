@@ -21,7 +21,7 @@ import { ANCHOR_POINTS } from "./shared/anchor";
 const { engine, namespace } = vi.hoisted(() => ({
   engine: {} as Record<string, unknown>, namespace: "com.huoston.htoolbelt",
 }));
-vi.mock("./shared/shared", () => ({ ns: namespace, buildId: "HTB-test" }));
+vi.mock("./shared/shared", () => ({ ns: namespace, get buildId() { return engine.uiId || "HTB-test"; } }));
 vi.mock("./js/lib/cep/csinterface", () => ({
   default: class {
     getSystemPath() { return "C:\\Test panel"; }
@@ -34,6 +34,7 @@ vi.mock("./js/lib/cep/vulcan", () => ({ default: class {} }));
 vi.mock("./js/lib/cep/node", () => ({ fs: { existsSync: () => true } }));
 vi.mock("./js/lib/utils/init-cep", () => ({ initializeCEP: vi.fn() }));
 afterEach(() => {
+  delete engine.uiId;
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -128,7 +129,6 @@ it("requires a fresh matching host and checks it again before Apply", async () =
 
 it("routes composer inspection, edits and stage removal through the typed host bridge", async () => {
   vi.stubGlobal("window", { cep: {} });
-  const api = await import("./jsx/aeft/aeft");
   class CompItem {
     frameDuration = 1/30;
     selectedLayers = [{ name: "Ball", locked: false, selectedProperties: [prop] }];
@@ -146,13 +146,25 @@ it("routes composer inspection, edits and stage removal through the typed host b
   vi.stubGlobal("PropertyValueType", { OneD: 1 });
   vi.stubGlobal("KeyframeInterpolationType", { BEZIER: 6613, HOLD: 6614, LINEAR: 6612 });
   vi.stubGlobal("app", { project: { activeItem: new CompItem() }, beginUndoGroup() {}, endUndoGroup() {} });
-  engine.evalFile = () => { engine[namespace] = api; };
+  if (import.meta.env.MODE === "penner") {
+    const read = (path: string) => readFileSync("dist/cep/" + path, "utf8");
+    const asset = read("main/index.html").match(/src="\.\.\/(assets\/[^"]+\.cjs)"/)![1];
+    engine.uiId = read(asset).match(/HTB-[a-f0-9]{12}/)![0];
+    engine.evalFile = () => runInNewContext(read("jsx/index.js"), {
+      $: engine, BridgeTalk: { appName: "aftereffects" }, CompItem, app,
+      PropertyType, PropertyValueType, KeyframeInterpolationType,
+    }, { timeout: 1000 });
+  } else {
+    const api = await import("./jsx/aeft/aeft");
+    engine.evalFile = () => { engine[namespace] = api; };
+  }
   initBolt(false);
   expect(await evalTS("inspectComposer")).toBe("No managed stage");
   for (const p of PENNER_PRESETS) {
     expect((await evalTS("applyPenner", p.id)).applied).toBe(1);
     expect(await evalTS("inspectComposer")).toBe("Penner (" + p.label + ")");
   }
+  if (engine.uiId) console.log("Built Penner bridge passed", engine.uiId, "9 presets");
   expect((await evalTS("applyPenner", "back-in")).applied).toBe(1);
   expect((await evalTS("applyLoop", "continue", "out")).applied).toBe(1);
   expect((await evalTS("applyExpression", "elastic", .12, 2, 4)).applied).toBe(1);
