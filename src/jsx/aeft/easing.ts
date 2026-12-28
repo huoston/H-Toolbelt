@@ -10,7 +10,7 @@
  * Email: hello@huoston.art
  * Version: 0.1.0
  * Created: 2026-07-09
- * Modified: 2026-07-09
+ * Modified: 2026-12-28
  * License: GPL-3.0-or-later
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -109,8 +109,13 @@ function nativeRead<T, U>(record: RecordSet, label: string, reason: string,
       const result = decode(value);
       let detail = "";
       try {
-        detail = label.indexOf("InterpolationType") >= 0 ? interpolation(result as KeyframeInterpolationType) :
-          typeof result === "object" && result !== null ? JSON.stringify(result) : String(result);
+        if (label.indexOf("InterpolationType") >= 0) {
+          detail = interpolation(result as KeyframeInterpolationType);
+        } else if (typeof result === "object" && result !== null) {
+          detail = JSON.stringify(result);
+        } else {
+          detail = String(result);
+        }
       } catch (_) { detail = "(unprintable)"; }
       record.reads.push(prefix + "returned " + shape + " " + detail);
       return result;
@@ -172,7 +177,9 @@ function flag(value: boolean) {
 }
 
 function keyRead<T, U>(record: RecordSet, i: number, method: string, call: () => T, decode: (value: T) => U) {
-  const side = method === "keyInInterpolationType" ? " in" : method === "keyOutInterpolationType" ? " out" : "";
+  let side = "";
+  if (method === "keyInInterpolationType") side = " in";
+  else if (method === "keyOutInterpolationType") side = " out";
   const label = "K" + i + side + " · " + method + "(" + i + ")";
   return nativeRead(record, label, "Cannot read " + label, call, decode)!;
 }

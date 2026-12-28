@@ -41,6 +41,11 @@ restoration of attempted edits, including enabled flags. If the message says
 **Use Undo**, inspect the named targets and undo immediately. Sample checks
 cannot prove every frame is valid.
 
+OneD properties such as Rotation require a finite number. TwoD and ThreeD
+require exactly two and three finite components, respectively. For spatial
+properties the first vector establishes a width of two or three. All later
+samples must match it, including evaluated samples after the edit.
+
 ## Time and motion
 
 The host reads the [scripting property](https://ae-scripting.docsforadobe.dev/property/property/#propertyvalueattime)
@@ -77,7 +82,11 @@ moving interior key to see Dynamics repeat.
 Close After Effects and run `pwsh.exe -NoProfile -File scripts/validate-composer.ps1`
 from the project root. The script replaces `dist`, runs the existing test,
 typecheck and build chain, and checks both generated bundles. Receipts stay in
-`LOCAL_DIAGNOSTICS/P22_<timestamp>`. Controlled samples use linear keys and
-explicit native-call substitutes. They cannot establish Adobe interpolation,
+`LOCAL_DIAGNOSTICS/P22_<timestamp>`. Each run records the generated width
+branches and checks all five property types. The host guard rejects ungrouped
+conditional chains because native ExtendScript returned width 2 for OneD in
+After Effects 27.0.1x10. Node evaluates that chain as 1. Controlled samples
+use linear keys, reported Rotation readings and explicit native-call
+substitutes. They cannot establish Adobe interpolation,
 expression engine compatibility, panel behavior or Undo. Use the
 [native gate](./expression-composer-gate.md) for those checks.

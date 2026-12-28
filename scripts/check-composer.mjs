@@ -4,7 +4,7 @@
  * Email: hello@huoston.art
  * Version: 0.2.0
  * Created: 2026-12-27
- * Modified: 2026-12-27
+ * Modified: 2026-12-28
  * License: GPL-3.0-or-later
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -13,12 +13,37 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { parse } from "acorn";
+import { simple } from "acorn-walk";
 
 const read = path => readFileSync("dist/cep/" + path, "utf8");
 const asset = read("main/index.html").match(/src="\.\.\/(assets\/[^"]+\.cjs)"/)[1];
 const ui = read(asset);
 const id = ui.match(/HTB-[a-f0-9]{12}/)?.[0];
 assert.ok(id);
+
+// Node evaluates the old chain normally. Check the emitted control flow too.
+const host = read("jsx/index.js");
+let widthSource;
+simple(parse(host, { ecmaVersion: "latest" }), {
+  FunctionDeclaration(node) {
+    if (node.id.name !== "prepare") return;
+    const body = node.body.body;
+    const i = body.findIndex(s => s.declarations?.[0].id.name === "width");
+    assert.equal(body[i]?.declarations[0].init.value, 3, "Expected explicit default width 3");
+    const branch = body[i + 1];
+    let step = branch;
+    for (const value of [0, 1, 2]) {
+      assert.equal(step.type, "IfStatement");
+      const assignment = step.consequent.body[0].expression;
+      assert.equal(assignment.left.name, "width");
+      assert.equal(assignment.right.value, value);
+      step = step.alternate;
+    }
+    widthSource = host.slice(body[i].start, branch.end);
+  },
+});
+assert.ok(widthSource, "Missing explicit Composer width mapping");
+console.log("Generated Composer width mapping", widthSource);
 
 // Three linear keys at -1, 0 and 2 seconds with values -10, 0 and 40.
 const times = [-1, 0, 2];
@@ -62,8 +87,9 @@ const cases = [
 ];
 
 class CompItem {}
+const types = { OneD: 6417, TwoD: 6416, ThreeD: 6414, TwoD_SPATIAL: 6415, ThreeD_SPATIAL: 6413 };
 const prop = {
-  name: "Test", matchName: "Test", propertyType: 1, propertyValueType: 1,
+  name: "Rotation", matchName: "ADBE Rotate Z", propertyType: 1, propertyValueType: types.OneD,
   numKeys: 3, canSetExpression: true, keyTime: i => times[i-1],
   expressionEnabled: false, expressionError: "", text: "",
   get expression() { return this.text; },
@@ -79,7 +105,7 @@ comp.selectedLayers = [{ name: "Fixture", locked: false, selectedProperties: [pr
 let groups = 0;
 Object.assign(globalThis, {
   $: {}, BridgeTalk: { appName: "aftereffects" }, CompItem,
-  PropertyType: { PROPERTY: 1 }, PropertyValueType: { OneD: 1 },
+  PropertyType: { PROPERTY: 1 }, PropertyValueType: types,
   app: { project: { activeItem: comp },
     beginUndoGroup() { assert.equal(groups++, 0); }, endUndoGroup() { assert.equal(--groups, 0); } },
 });
@@ -152,5 +178,59 @@ for (const [type, dir, count, time, value, effective] of cases) {
   applied(api.removeDynamics());
   applied(api.removeLoop());
   assert.equal(prop.expression, "");
+}
+
+// Controlled Rotation readings from the four-key track at 24 fps.
+const keys = [0, 3, 4, 6];
+comp.frameDuration = 1/24;
+prop.numKeys = keys.length;
+prop.keyTime = i => keys[i-1];
+const step = comp.frameDuration / 10;
+const rotation = new Map([
+  [0, 0], [3, 0], [4, 90], [6, 120],
+  [3-2*step, 0], [3-step, 0],
+  [4-2*step, 89.249267578125], [4-step, 89.62646484375],
+  [6-2*step, 119.874877929688], [6-step, 119.937744140625],
+]);
+prop.valueAtTime = t => rotation.get(Math.max(0, Math.min(t, 6)));
+const first = api.applyExpression("bounce", .1, 2.5, 6);
+applied(first);
+assert.match(first.message, /1 of 3 arrivals eased/);
+applied(api.applyLoop("cycle", "out", 0));
+assert.match(api.inspectComposer(), /Bounce Medium.*Cycle out, keys 0/);
+const both = prop.expression;
+for (const time of [4 + 3/24, 10 + 3/24]) {
+  const result = runInNewContext(both, {
+    time, numKeys: keys.length, thisComp: comp, key: i => ({ time: keys[i-1] }),
+    nearestKey: () => ({ index: 3 }), velocityAtTime: () => 90,
+    valueAtTime: t => 90 + 15*(t-4),
+  }, { timeout: 1000 });
+  assert.ok(Math.abs(result - (90 + 15/8 + 90*bounce(1/8))) < 1e-8);
+  samples++;
+}
+applied(api.removeDynamics());
+applied(api.applyExpression("bounce", .1, 2.5, 6));
+assert.equal(prop.expression, both);
+applied(api.removeLoop());
+applied(api.removeDynamics());
+
+// Fixed widths must reject other shapes. Spatial properties infer either vector width.
+for (const [type, widths] of [
+  [types.OneD, [1]], [types.TwoD, [2]], [types.ThreeD, [3]],
+  [types.TwoD_SPATIAL, [2, 3]], [types.ThreeD_SPATIAL, [2, 3]],
+]) {
+  prop.propertyValueType = type;
+  for (const width of [1, 2, 3]) {
+    prop.valueAtTime = t => width === 1 ? -7.25*t : [t, -t, 19].slice(0, width);
+    const result = api.applyLoop("cycle", "out", 0);
+    if (widths.includes(width)) {
+      applied(result);
+      applied(api.removeLoop());
+    } else {
+      assert.equal(result.applied, 0);
+      assert.match(result.message, /Invalid numeric sample/);
+      assert.equal(prop.expression, "");
+    }
+  }
 }
 console.log("Generated composer checks passed", id, programs.size, "ES3 programs,", samples, "controlled samples");

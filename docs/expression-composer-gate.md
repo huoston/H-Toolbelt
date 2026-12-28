@@ -1,6 +1,27 @@
 # Expression Composer native gate
 
-## Short gate
+## Short gate for the Rotation fix
+
+Open After Effects normally. In About, check that UI and host both match the
+validation receipt. Reuse the existing 24 fps Rotation track with all four keys.
+
+| Time | 0 s | 3 s | 4 s | 6 s |
+| --- | --- | --- | --- | --- |
+| Rotation | 0° | 0° | 90° | 120° |
+
+1. Select Rotation and apply **Bounce Medium**. The stationary first interval
+   can trigger a warning about one of three arrivals. The edit should succeed.
+2. Add **Cycle Out** with count **0**. Refresh and confirm both stages remain
+   enabled without an expression error. The full window is 0–6 seconds.
+   Compare Rotation at **4 s + 3 frames** and **10 s + 3 frames**.
+   The interior bounce should repeat.
+3. Undo once and refresh. Expect Bounce alone. Undo once more and refresh.
+   Expect the original Rotation with all four keys.
+
+Record both IDs, the two values, the Undo results and any unexpected message.
+Stop here for the short retest.
+
+## Separate three-key fixture for later acceptance
 
 Open After Effects normally. Compare About's UI and host IDs with the validation
 receipt. Use a disposable 12-second comp at 24 fps. Give two identical layers
@@ -25,7 +46,7 @@ Use **Refresh** to check state after selection changes and Undo.
 Record AE version, expression engine, build IDs, sampled values and the first
 unexpected message, if any.
 
-## Broader acceptance
+### Broader acceptance on the three-key fixture
 
 - On A keep Bounce Medium and change only Loop. Check Ping-Pong Out at
   7 seconds plus 21 frames against 4 seconds plus 3 frames. For Offset Out,

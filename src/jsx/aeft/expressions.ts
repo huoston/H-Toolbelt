@@ -4,7 +4,7 @@
  * Email: hello@huoston.art
  * Version: 0.2.0
  * Created: 2026-07-20
- * Modified: 2026-12-27
+ * Modified: 2026-12-28
  * License: GPL-3.0-or-later
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -146,7 +146,15 @@ function prepare(target: Target, change: StageEdit, frame: number, warnings: str
   if (!spatial && vt !== PropertyValueType.OneD && vt !== PropertyValueType.TwoD && vt !== PropertyValueType.ThreeD) {
     throw new Error("Unsupported property type");
   }
-  let width = spatial ? 0 : vt === PropertyValueType.OneD ? 1 : vt === PropertyValueType.TwoD ? 2 : 3;
+  // Native ExtendScript returned 2 for OneD with chained conditionals.
+  let width = 3;
+  if (spatial) {
+    width = 0;
+  } else if (vt === PropertyValueType.OneD) {
+    width = 1;
+  } else if (vt === PropertyValueType.TwoD) {
+    width = 2;
+  }
   if (!next) return { target, before, next, width, samples: [] };
   const count = p.numKeys;
   if (!finite(count) || count < 2 || Math.floor(count) !== count) throw new Error("Needs 2+ keyframes");

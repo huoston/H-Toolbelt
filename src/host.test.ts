@@ -5,7 +5,7 @@
  * Email: hello@huoston.art
  * Version: 0.2.0
  * Created: 2026-12-13
- * Modified: 2026-12-13
+ * Modified: 2026-12-28
  * License: GPL-3.0-or-later
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -16,6 +16,8 @@ import { buildExpression, EXPRESSION_DEFAULTS } from "./shared/expressions";
 import { classify } from "./shared/expression-composer";
 import { applyLoop, removeLoop } from "./jsx/aeft/loop";
 import { setLayerAnchor, setShapeGroupAnchor } from "./jsx/aeft/anchor";
+
+const types = { OneD: 6417, TwoD: 6416, ThreeD: 6414, TwoD_SPATIAL: 6415, ThreeD_SPATIAL: 6413 };
 
 class Comp {
   time = 0;
@@ -28,7 +30,7 @@ function select(layers: unknown[]) {
   const endUndoGroup = vi.fn();
   vi.stubGlobal("CompItem", Comp);
   vi.stubGlobal("PropertyType", { PROPERTY: 1 });
-  vi.stubGlobal("PropertyValueType", { OneD: 1, TwoD_SPATIAL: 2, ThreeD: 3 });
+  vi.stubGlobal("PropertyValueType", types);
   vi.stubGlobal("app", { project: { activeItem: new Comp(layers) }, beginUndoGroup, endUndoGroup });
   return (groups = 1) => {
     expect(beginUndoGroup).toHaveBeenCalledTimes(groups);
@@ -40,8 +42,8 @@ afterEach(() => { vi.unstubAllGlobals(); });
 function property(name: string, text = "", fault = "") {
   return {
     name, matchName: "ADBE " + name, text, reads: 0, writes: 0, expressionEnabled: !!text,
-    canSetExpression: true, numKeys: 2, propertyType: 1, propertyValueType: 1,
-    keyTime: (i: number) => i, valueAtTime: (t: number) => t * 10,
+    canSetExpression: true, numKeys: 2, propertyType: 1, propertyValueType: types.OneD,
+    keyTime: (i: number) => i, valueAtTime: (t: number, _pre: boolean): unknown => t * 10,
     get expression() {
       this.reads++;
       if (fault === "read") throw new Error("unreadable");
@@ -190,28 +192,113 @@ it("recovers the same two writes on a single selected shape group", () => {
   done();
 });
 
-it("updates a managed Loop without losing Dynamics, in either order", () => {
-  const a = property("A"), b = property("B");
-  const bounce = () => applyExpression("bounce", .1, 2.5, 6);
-  const cycle = () => applyLoop("cycle", "out", 1);
-  for (const [target, actions] of [[a, [bounce, cycle]], [b, [cycle, bounce]]] as const) {
-    for (const action of actions) {
-      const done = select([{ name: "Test", locked: false, selectedProperties: [target] }]);
-      expect(action().applied).toBe(1);
-      done();
-    }
-  }
-  expect(a.text).toBe(b.text);
-  expect(a.text).toContain("bounce 0.1 2.5 6");
-  expect(a.text).toContain("cycle out 1");
-});
-
 function selectProps(...props: ReturnType<typeof property>[]) {
   return select([{ name: "Ball", locked: false, selectedProperties: props }]);
 }
 
 const bounce = () => applyExpression("bounce", .1, 2.5, 6);
 const cycle = () => applyLoop("cycle", "out", 1);
+
+it("composes the four-key Rotation in either order despite the stationary first interval", () => {
+  const times = [0, 3, 4, 6];
+  const values = [0, 0, 90, 120];
+  const p = property("Rotation");
+  p.matchName = "ADBE Rotate Z";
+  p.numKeys = times.length;
+  p.keyTime = i => times[i - 1];
+  p.valueAtTime = t => {
+    if (t <= 0) return values[0];
+    for (let i = 1; i < times.length; i++) {
+      if (t <= times[i]) {
+        const fraction = (t - times[i - 1]) / (times[i] - times[i - 1]);
+        return values[i - 1] + fraction * (values[i] - values[i - 1]);
+      }
+    }
+    return values[3];
+  };
+  const done = selectProps(p);
+  const all = () => applyLoop("cycle", "out", 0);
+  const first = bounce();
+  expect(first.applied).toBe(1);
+  expect(first.message).toContain("1 of 3 arrivals eased");
+  const dynamics = p.text;
+  expect(all().applied).toBe(1);
+  const both = p.text;
+  expect(inspectComposer()).toBe("Dynamics (Bounce Medium) + Loop (Cycle out, keys 0)");
+  expect(removeLoop().applied).toBe(1);
+  expect(p.text).toBe(dynamics);
+  expect(removeDynamics().applied).toBe(1);
+  expect(p.text).toBe("");
+  expect(all().applied).toBe(1);
+  const loop = p.text;
+  expect(bounce().applied).toBe(1);
+  expect(p.text).toBe(both);
+  expect(cycle().applied).toBe(1);
+  expect(inspectComposer()).toBe("Dynamics (Bounce Medium) + Loop (Cycle out, keys 1)");
+  expect(all().applied).toBe(1);
+  expect(applyExpression("elastic", .18, 2.5, 3.5).applied).toBe(1);
+  expect(inspectComposer()).toBe("Dynamics (Elastic Hard) + Loop (Cycle out, keys 0)");
+  expect(removeDynamics().applied).toBe(1);
+  expect(p.text).toBe(loop);
+  done(10);
+});
+
+it.each([
+  [types.OneD, 1], [types.TwoD, 2], [types.ThreeD, 3],
+  [types.TwoD_SPATIAL, 2], [types.TwoD_SPATIAL, 3],
+  [types.ThreeD_SPATIAL, 2], [types.ThreeD_SPATIAL, 3],
+])("accepts finite samples for type %i with width %i", (type, width) => {
+  const p = property(width === 1 ? "Rotation" : "Position");
+  p.propertyValueType = type;
+  p.valueAtTime = t => {
+    const x = (t - 1) * -7.25;
+    return width === 1 ? x : [x, -x, 19].slice(0, width);
+  };
+  const done = selectProps(p);
+  expect(bounce().applied).toBe(1);
+  done();
+});
+
+it.each([
+  NaN, Infinity, "90", null, undefined, [0], [0, 90], [0, 90, 120],
+].map(value => ({ value })))("refuses invalid scalar $value before writing", ({ value }) => {
+  const p = property("Rotation");
+  p.valueAtTime = () => value;
+  const done = selectProps(p);
+  expect(cycle().message).toContain("Invalid numeric sample");
+  expect(p.writes).toBe(0);
+  done(0);
+});
+
+it.each([
+  [types.TwoD, [1, 2, 3]], [types.ThreeD, [1, 2]],
+  [types.TwoD, [NaN, 0]], [types.ThreeD, [1, Infinity, 0]],
+  [types.TwoD_SPATIAL, [1]], [types.ThreeD_SPATIAL, [1, 2, 3, 4]],
+] as const)("refuses invalid vectors for type %i (%j)", (type, value) => {
+  const p = property("Position");
+  p.propertyValueType = type;
+  p.valueAtTime = () => value;
+  const done = selectProps(p);
+  expect(cycle().message).toMatch(/Invalid numeric sample|Nonfinite component/);
+  expect(p.writes).toBe(0);
+  done(0);
+});
+
+it("rolls back both writes when evaluated Position loses its inferred constant Z", () => {
+  const rotation = property("Rotation", buildLoopExpression("cycle", "out", 0));
+  const original = rotation.text;
+  rotation.expressionEnabled = false;
+  const position = property("Position");
+  position.propertyValueType = types.TwoD_SPATIAL;
+  position.valueAtTime = (t, pre) => pre || t < 2 ? [t, -t, 19] : [t, -t];
+  const done = selectProps(rotation, position);
+  const result = bounce();
+  expect(result.applied).toBe(0);
+  expect(result.message).toMatch(/rolled back.*Position.*Invalid numeric sample/i);
+  expect([rotation.writes, rotation.text, rotation.expressionEnabled]).toEqual([2, original, false]);
+  expect([position.writes, position.text, position.expressionEnabled]).toEqual([2, "", false]);
+  done();
+});
 
 it("preserves disabled and enabled external expressions and refuses modified or unreadable state", () => {
   const external = property("X", " \r\nvalue + 1;\r");
@@ -291,7 +378,7 @@ it.each(["throw", "nan", "shape", "late error", "write"])("restores prior disabl
 
 it("preflights the entire selection and accepts fresh wrappers and constant Z", () => {
   const position = property("Position");
-  position.propertyValueType = 2;
+  position.propertyValueType = types.TwoD_SPATIAL;
   const color = property("Color");
   color.propertyValueType = 100;
   const locked = property("Rotation");

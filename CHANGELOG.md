@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Use explicit branches for Composer sample widths. Native ExtendScript
+  calculated width 2 for scalar Rotation and rejected valid numbers. Check
+  both host builds for ungrouped conditional chains.
 - Check layer Position independently of spatial enum and component count.
   Preserve constant depth and refuse unsupported paths. Show local selection
   details and disabled-action reasons. Remove external-link arrows from actions.
