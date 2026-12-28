@@ -15,7 +15,9 @@ import { buildLoopExpression } from "./shared/loop";
 import { buildExpression, EXPRESSION_DEFAULTS } from "./shared/expressions";
 import { classify } from "./shared/expression-composer";
 import { applyLoop, removeLoop } from "./jsx/aeft/loop";
-import { setLayerAnchor, setShapeGroupAnchor } from "./jsx/aeft/anchor";
+import { setAnchorPoint, setLayerAnchor, setShapeGroupAnchor } from "./jsx/aeft/anchor";
+import { anchorFixture } from "../scripts/anchor-fixture.mjs";
+import { fixture } from "../scripts/align-fixture.mjs";
 
 const types = { OneD: 6417, TwoD: 6416, ThreeD: 6414, TwoD_SPATIAL: 6415, ThreeD_SPATIAL: 6413 };
 
@@ -145,6 +147,73 @@ function layer(name: string, count: number, fail: boolean, stuck = false) {
     }),
   };
 }
+
+it("moves each selected layer around its own pivot in one Undo group per click", () => {
+  const { globals, rows, events } = anchorFixture();
+  for (const [key, value] of Object.entries(globals)) vi.stubGlobal(key, value);
+  const [rotated, wide, moving, untouched] = rows;
+  const keys = [
+    { time: 0, value: [10, 30], ease: 40 },
+    { time: 0.25, value: [-5, 50], ease: 80 },
+    { time: 2, value: [90, 20], ease: 60 },
+  ];
+  Object.assign(moving.position, {
+    numKeys: keys.length, keyTime: (i: number) => keys[i - 1].time,
+    keyValue: (i: number) => keys[i - 1].value,
+    setValueAtTime(time: number, value: number[]) {
+      events.push("write key");
+      keys.find(k => k.time === time)!.value = value;
+    },
+  });
+  expect(setAnchorPoint("bottom-center")).toEqual({ applied: 3, message: "Applied to 3 layer(s)" });
+  expect(rotated.anchor.value).toEqual([40, 30]);
+  // At 90 degrees and 200% by 50%, the original source origin still maps to [100, 200].
+  expect(rotated.position.value[0] + rotated.anchor.value[1] / 2).toBeCloseTo(100);
+  expect(rotated.position.value[1] - rotated.anchor.value[0] * 2).toBeCloseTo(200);
+  expect([wide.anchor.value, wide.position.value]).toEqual([[90, 55], [190, 255]]);
+  expect(moving.anchor.value).toEqual([20, 25]);
+  expect(keys).toEqual([
+    { time: 0, value: [30, 55], ease: 40 },
+    { time: 0.25, value: [15, 75], ease: 80 },
+    { time: 2, value: [110, 45], ease: 60 },
+  ]);
+  const batch = ["begin", "write ADBE Anchor Point", "write ADBE Position",
+    "write ADBE Anchor Point", "write ADBE Position", "write ADBE Anchor Point",
+    "write key", "write key", "write key", "end"];
+  expect(setAnchorPoint("top-left").applied).toBe(3);
+  expect(events.filter((e: string) => !e.startsWith("read"))).toEqual([...batch, ...batch]);
+  expect([untouched.anchor.value, untouched.position.value]).toEqual([[0, 0], [100, 200]]);
+});
+
+it("reports partial edits and already satisfied pivots without writing unsupported targets", () => {
+  const { comp, rows } = anchorFixture();
+  const [blocked, good] = rows;
+  blocked.position.expressionEnabled = true;
+  const done = select(comp.selectedLayers.slice(0, 2));
+  const reason = "Expression on position: skipped (Rotated) [ADBE AV Layer]";
+  expect(setAnchorPoint("center")).toEqual({ applied: 1, message: "Applied to 1 layer(s); skipped 1: " + reason });
+  expect([blocked.anchor.value, blocked.position.value]).toEqual([[0, 0], [100, 200]]);
+  expect(good.anchor.value).toEqual([90, 25]);
+  done();
+  const again = select([good]);
+  expect(setAnchorPoint("center")).toEqual({
+    applied: 0, message: "Skipped 1 layer(s): Anchor already at this point: skipped (Wide) [ADBE AV Layer]",
+  });
+  again();
+});
+
+it("dispatches selected groups without moving their owner, even after a refusal", () => {
+  const f = fixture();
+  const done = select([f.owner]);
+  expect(setAnchorPoint("center").message).toContain("Skipped 3 shape group(s): No reliable bounding box");
+  f.owner.selectedProperties.length = 1;
+  f.root.items.length = 1;
+  expect(setAnchorPoint("center")).toEqual({ applied: 1, message: "Applied to 1 shape group(s)" });
+  expect(f.positions[0].value).toEqual([90, 75]);
+  expect(f.layerPosition.value).toEqual([0, 0]);
+  expect(f.transform.property("ADBE Anchor Point").value).toEqual([0, 0]);
+  done(2);
+});
 
 it.each([0, 2])("restores anchor and position after a failed edit with %i keys", (count) => {
   const bad = layer("Failed layer", count, true);

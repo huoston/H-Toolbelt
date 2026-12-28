@@ -19,9 +19,9 @@ try {
     if ($Align) {
         $prefix = "P23_ALIGN_V2"
         $gate = "docs/align-gate.md"
-        $title = "Align v2"
+        $title = "Align v2 and Anchor Point"
         $entrypoint += " -Align"
-        $checks += "align"
+        $checks += "align", "anchor"
     }
     $id = "${prefix}_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
     $dir = New-Item -ItemType Directory -Path "LOCAL_DIAGNOSTICS/$id"
@@ -44,6 +44,7 @@ try {
         )
     }
     Copy-Item $gate "$dir/native-gate.md"
+    if ($Align) { Get-Content docs/anchor-gate.md | Add-Content "$dir/native-gate.md" }
     Write-Host "Receipt: $dir"
     try {
         $steps = @("test", "typecheck:host", "typecheck:ui", "worker", "build:debug", "smoke:bundle") +
@@ -55,7 +56,7 @@ try {
             }
             if ($step -eq "worker") {
                 yarn.cmd --cwd telemetry typecheck 2>&1 | Tee-Object -FilePath $log -Append
-            } elseif ($step -in "easing", "composer", "align") {
+            } elseif ($step -in "easing", "composer", "align", "anchor") {
                 node "scripts/check-$step.mjs" 2>&1 | Tee-Object -FilePath $log -Append
             } else {
                 yarn.cmd $step 2>&1 | Tee-Object -FilePath $log -Append
