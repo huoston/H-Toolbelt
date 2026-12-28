@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added [Align v2](./docs/align.md) for independent top-level groups on one
+  shape layer. Measure sharp rectangles, ellipses, sharp integer polystars
+  and closed Bézier paths without stroke or effect extents. Verify group
+  positions and bounds and attempt rollback on failure. Native checks pending.
 - Added [Expression Composer](./docs/expression-composer.md) for one Dynamics
   and one Loop stage per animated property. Apply in either order, replace a
   stage or remove it separately. Adopt exact legacy programs on edit and
@@ -22,8 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Show one mounted workspace at a time with a rail or compact selector.
-- Group the 23 curves by family. Confirm Dynamics, Anchor Point and Align
-  explicitly. Omit the keyframe argument for Continue.
+- Group the 23 curves by family. Keep Dynamics and Anchor Point
+  explicit. Omit the keyframe argument for Continue.
+- Align and Distribute now run directly from their eight buttons.
+  Changing the reference alone leaves the artwork untouched.
 - Refuse unsupported easing cases, recheck the target before writing and
   attempt recovery across all affected properties if a write fails.
 

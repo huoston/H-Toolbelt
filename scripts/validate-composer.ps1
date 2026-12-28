@@ -3,13 +3,27 @@
 # Email: hello@huoston.art
 # Version: 0.2.0
 # Created: 2026-12-27
-# Modified: 2026-12-27
+# Modified: 2026-12-28
 # License: GPL-3.0-or-later
 # SPDX-License-Identifier: GPL-3.0-or-later
+param([switch]$Align)
+
 $ErrorActionPreference = "Stop"
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
-    $id = "P22_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+    $prefix = "P22"
+    $gate = "docs/expression-composer-gate.md"
+    $title = "Expression Composer"
+    $entrypoint = "pwsh.exe -NoProfile -File scripts/validate-composer.ps1"
+    $checks = @("check:es3", "easing", "composer")
+    if ($Align) {
+        $prefix = "P23_ALIGN_V2"
+        $gate = "docs/align-gate.md"
+        $title = "Align v2"
+        $entrypoint += " -Align"
+        $checks += "align"
+    }
+    $id = "${prefix}_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
     $dir = New-Item -ItemType Directory -Path "LOCAL_DIAGNOSTICS/$id"
     $log = Join-Path $dir.FullName "run.log"
     $manifest = [ordered]@{
@@ -17,7 +31,7 @@ try {
         run_id = $id
         status = "failed"
         started_at = (Get-Date).ToString("o")
-        entrypoint = "pwsh.exe -NoProfile -File scripts/validate-composer.ps1"
+        entrypoint = $entrypoint
         git_commit = (git rev-parse HEAD)
         dirty_worktree = [bool](git status --porcelain)
         environment = @{ node = (node --version); yarn = (yarn.cmd --version) }
@@ -29,18 +43,19 @@ try {
             @{ path = "native-gate.md"; kind = "manual" }
         )
     }
-    Copy-Item docs/expression-composer-gate.md "$dir/native-gate.md"
+    Copy-Item $gate "$dir/native-gate.md"
     Write-Host "Receipt: $dir"
     try {
-        foreach ($step in "test", "typecheck:host", "typecheck:ui", "worker", "build:debug",
-            "smoke:bundle", "check:es3", "easing", "composer", "build", "check:es3", "easing", "composer") {
+        $steps = @("test", "typecheck:host", "typecheck:ui", "worker", "build:debug", "smoke:bundle") +
+            $checks + @("build") + $checks
+        foreach ($step in $steps) {
             "## $step" | Tee-Object -FilePath $log -Append
             if (Get-Process -Name AfterFX -ErrorAction SilentlyContinue) {
                 throw "Close After Effects before validation."
             }
             if ($step -eq "worker") {
                 yarn.cmd --cwd telemetry typecheck 2>&1 | Tee-Object -FilePath $log -Append
-            } elseif ($step -in "easing", "composer") {
+            } elseif ($step -in "easing", "composer", "align") {
                 node "scripts/check-$step.mjs" 2>&1 | Tee-Object -FilePath $log -Append
             } else {
                 yarn.cmd $step 2>&1 | Tee-Object -FilePath $log -Append
@@ -56,12 +71,12 @@ try {
     } finally {
         $manifest.completed_at = (Get-Date).ToString("o")
         @(
-            "# Expression Composer validation"
+            "# $title validation"
             ""
             "Automated checks — $($manifest.status). $($manifest.build_id)"
             "$($manifest.errors)"
             "See run.log for numerical, emitted source, substitute host, bridge and build checks."
-            "Native playback and Undo remain pending. Follow native-gate.md."
+            "Native behavior and Undo remain pending. Follow native-gate.md."
         ) | Set-Content -Encoding utf8 "$dir/summary.md"
         $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 "$dir/manifest.json"
     }
