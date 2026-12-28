@@ -10,8 +10,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-export async function toolResult(
-  pending: Promise<{ applied: number; message: string }>,
+export async function toolResult<T extends { applied: number; message: string }>(
+  pending: Promise<T>,
   report: (message: string) => void
 ) {
   // Only the callback can settle this edit. Never race it against a timeout.

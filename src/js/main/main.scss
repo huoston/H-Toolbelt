@@ -29,6 +29,8 @@
   .compact { display: none; }
   .pane, .htb-tool { height: 100%; min-height: 0; min-width: 0; }
   .htb-tool { display: flex; flex-direction: column; }
+  [data-tool=timing] .htb-tool { overflow: auto; }
+  [data-tool=timing] .primary { max-width: 100%; white-space: normal; }
   .htb-tool-head { margin: 0; padding: 14px var(--pad) 4px; }
   .htb-tool-help { overflow: auto; max-height: 35%; flex-shrink: 0; margin: 0 var(--pad); }
   .controls { overflow: auto; padding: 10px var(--pad) 20px; flex: 1; overflow-wrap: anywhere; }

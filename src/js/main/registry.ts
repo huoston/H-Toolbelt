@@ -13,6 +13,7 @@ import EasingsPanel from "./tools/EasingsPanel.svelte";
 import ExpressionsPanel from "./tools/ExpressionsPanel.svelte";
 import SequencePanel from "./tools/SequencePanel.svelte";
 import LoopPanel from "./tools/LoopPanel.svelte";
+import TimingPanel from "./tools/TimingPanel.svelte";
 import AnchorPanel from "./tools/AnchorPanel.svelte";
 import AlignPanel from "./tools/AlignPanel.svelte";
 
@@ -30,6 +31,7 @@ export const TOOLS = [
   { id: "dynamics", group: "motion", name: "Dynamics", component: ExpressionsPanel, help: HELP.dynamics, icon: "pulse" },
   { id: "sequence", group: "motion", name: "Sequencer", component: SequencePanel, help: HELP.sequencer, icon: "stagger" },
   { id: "loops", group: "motion", name: "Loops", component: LoopPanel, help: HELP.loops, icon: "repeat" },
+  { id: "timing", group: "motion", name: "Timing", component: TimingPanel, help: HELP.timing, icon: "clock" },
   { id: "anchor", group: "transform", name: "Anchor Point", component: AnchorPanel, help: HELP.anchor, icon: "tab-transform" },
   { id: "align", group: "transform", name: "Align", component: AlignPanel, help: HELP.align, icon: "align-left" },
 ] as const satisfies readonly Tool[];

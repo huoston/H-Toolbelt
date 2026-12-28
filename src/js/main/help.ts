@@ -32,6 +32,7 @@ export const HELP: {
   dynamics: HelpEntry;
   sequencer: HelpEntry;
   loops: HelpEntry;
+  timing: HelpEntry;
   anchor: HelpEntry;
   align: HelpEntry;
 } = {
@@ -79,6 +80,20 @@ export const HELP: {
       "The first layer in the chosen order stays where it is.",
       "Random uses the Seed: the same seed always gives the same order. Use the next-seed button for a new one.",
       "Locked layers are skipped.",
+    ],
+  },
+
+  timing: {
+    summary: "Change image cadence on layers or edit selected keyframes in one Undo group.",
+    steps: [
+      "Choose Frame-Rate Match for whole layers. Select individual keys for the other operations.",
+      "For Reverse and Retime select at least two consecutive keys per property.",
+      "Set the frame rate or duration percentage where shown, then press the action button.",
+    ],
+    notes: [
+      "Posterize Time affects the image at its place in the effect stack. Later transforms may still move every frame.",
+      "Use numeric properties or straight, combined 2D layer Position with independent handles.",
+      "Expressions, roving keys and collisions prevent edits. Connections to other keys can change.",
     ],
   },
 
