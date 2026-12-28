@@ -26,8 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Show one mounted workspace at a time with a rail or compact selector.
-- Group the 23 curves by family. Keep Dynamics and Anchor Point
-  explicit. Omit the keyframe argument for Continue.
+- Group the 23 curves by family. Keep Dynamics explicit. Omit the keyframe
+  argument for Continue.
+- [Anchor Point](./docs/anchor-point.md) now applies each grid action
+  immediately to all eligible selected layers using each layer's own bounds.
+  One Undo reverses the batch. The panel reports skipped targets and keeps
+  the grid disabled until After Effects replies.
 - Align and Distribute now run directly from their eight buttons.
   Changing the reference alone leaves the artwork untouched.
 - Refuse unsupported easing cases, recheck the target before writing and

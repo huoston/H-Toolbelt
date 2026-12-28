@@ -29,8 +29,9 @@ These changes await native validation and are unreleased.
 
 ### <img src="docs/assets/icons/tab-transform.svg" width="16" height="16" alt="Transform tab icon"> Transform
 
-- **[Anchor Point](./docs/anchor-point.md)** — Moves a layer's anchor point to one of
-  nine points of its bounding box, without the layer moving on screen.
+- **[Anchor Point](./docs/anchor-point.md)** — Click one of nine points to move
+  the pivot immediately on each eligible selected layer using its own bounds.
+  One Undo reverses the batch.
 - **[Align & Distribute](./docs/align.md)** — Click any of six alignments or two
   distributions to move layers or supported top-level groups on one shape layer.
   Comp and Selection only set the reference. Groups use path bounds excluding
@@ -110,7 +111,7 @@ yarn typecheck     # type-check the ExtendScript host and the Svelte UI
 yarn smoke         # debug build + bundle symbol check + host ES3 check
 ```
 
-For the full Composer and Align checks, install the locked Worker dependencies in
+For the full Composer, Align and Anchor checks, install the locked Worker dependencies in
 `telemetry` as well. Close After Effects and run
 `pwsh.exe -NoProfile -File scripts/validate-composer.ps1 -Align` from the root.
 The last build is the minified panel. Local receipts stay in `LOCAL_DIAGNOSTICS`.
